@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Callable, Iterator
+
+from crawling_agent.config import Settings, load_sources
+from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
+from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, SourceAdapter, SourceFetchError
+from crawling_agent.storage import Repository, connect, initialize_database
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CrawlResult:
+    run_id: str
+    status: str
+    total_candidates: int
+    inserted_count: int
+    duplicate_count: int
+    error_count: int
+
+
+class CrawlRunner:
+    def __init__(self, settings: Settings, show_progress: bool = False) -> None:
+        self.settings = settings
+        self.show_progress = show_progress
+        self.adapters: dict[str, SourceAdapter] = {
+            "rss": RSSAdapter(settings.http_timeout_seconds, settings.http_user_agent),
+            "gdelt": GDELTAdapter(settings.http_timeout_seconds, settings.http_user_agent),
+        }
+
+    def run_once(self) -> CrawlResult:
+        self._progress("Initializing database")
+        initialize_database(self.settings.database_path)
+        self._progress(f"Loading sources from {self.settings.sources_path}")
+        sources = [source for source in load_sources(self.settings.sources_path) if source.enabled]
+        run_id = str(uuid.uuid4())
+        total_candidates = 0
+        inserted_count = 0
+        duplicate_count = 0
+        error_count = 0
+
+        self._progress(f"Starting crawl run {run_id} with {len(sources)} enabled sources")
+        with connect(self.settings.database_path) as connection:
+            repository = Repository(connection)
+            repository.upsert_sources(sources)
+            repository.create_run(run_id, len(sources))
+            repository.log("INFO", logger.name, "crawl run started", run_id=run_id, event="crawl_started")
+
+            for index, source in enumerate(sources, start=1):
+                self._progress(f"[{index}/{len(sources)}] Fetching {source.id} ({source.type})")
+                try:
+                    candidates = self._fetch_source(repository, run_id, source)
+                    total_candidates += len(candidates)
+                    inserted, duplicates = self._store_candidates(repository, run_id, source, candidates)
+                    inserted_count += inserted
+                    duplicate_count += duplicates
+                    self._progress(
+                        f"[{index}/{len(sources)}] Stored {source.id}: candidates={len(candidates)}, inserted={inserted}, duplicates={duplicates}"
+                    )
+                except (RateLimitError, SourceFetchError) as exc:
+                    error_count += 1
+                    self._progress(f"[{index}/{len(sources)}] Source warning {source.id}: {exc}")
+                    repository.record_step(
+                        CrawlStep(run_id=run_id, source_id=source.id, step="source", status="failed", error=str(exc))
+                    )
+                    repository.log(
+                        "WARNING",
+                        logger.name,
+                        str(exc),
+                        run_id=run_id,
+                        source_id=source.id,
+                        step="source",
+                        event="source_fetch_failed",
+                    )
+                    logger.warning(
+                        str(exc),
+                        extra={"run_id": run_id, "source_id": source.id, "step": "source", "event": "source_fetch_failed"},
+                    )
+                except Exception as exc:
+                    error_count += 1
+                    self._progress(f"[{index}/{len(sources)}] Source error {source.id}: {exc}")
+                    repository.record_step(
+                        CrawlStep(run_id=run_id, source_id=source.id, step="source", status="failed", error=str(exc))
+                    )
+                    repository.log(
+                        "ERROR",
+                        logger.name,
+                        f"source failed: {exc}",
+                        run_id=run_id,
+                        source_id=source.id,
+                        step="source",
+                        event="source_failed",
+                    )
+                    logger.exception("source failed", extra={"run_id": run_id, "source_id": source.id, "step": "source"})
+
+            status = "failed" if error_count == len(sources) and sources else "partial_success" if error_count else "success"
+            repository.finish_run(run_id, status, total_candidates, inserted_count, duplicate_count, error_count)
+            repository.log("INFO", logger.name, "crawl run finished", run_id=run_id, event="crawl_finished")
+
+        result = CrawlResult(run_id, status, total_candidates, inserted_count, duplicate_count, error_count)
+        self._progress(
+            f"Finished run {run_id}: status={status}, candidates={total_candidates}, inserted={inserted_count}, duplicates={duplicate_count}, errors={error_count}"
+        )
+        return result
+
+    def run_forever(self) -> None:
+        while True:
+            result = self.run_once()
+            self._progress(f"Next crawl starts in {self.settings.crawl_interval_seconds} seconds; last_run={result.run_id}")
+            time.sleep(self.settings.crawl_interval_seconds)
+
+    def _fetch_source(self, repository: Repository, run_id: str, source: Source) -> list[ArticleCandidate]:
+        adapter = self.adapters[source.type]
+        with _timer() as elapsed:
+            candidates = adapter.fetch(source)
+        repository.record_step(
+            CrawlStep(
+                run_id=run_id,
+                source_id=source.id,
+                step="fetch_normalize",
+                status="success",
+                input_count=1,
+                output_count=len(candidates),
+                duration_ms=elapsed(),
+                message=f"Fetched {len(candidates)} candidates",
+            )
+        )
+        repository.log(
+            "INFO",
+            logger.name,
+            f"fetched {len(candidates)} candidates",
+            run_id=run_id,
+            source_id=source.id,
+            step="fetch_normalize",
+            event="source_fetched",
+            extra={"candidate_count": len(candidates)},
+        )
+        return candidates
+
+    def _store_candidates(self, repository: Repository, run_id: str, source: Source, candidates: list[ArticleCandidate]) -> tuple[int, int]:
+        inserted = 0
+        duplicates = 0
+        with _timer() as elapsed:
+            for candidate in candidates:
+                was_inserted, _article_id = repository.insert_article(candidate)
+                if was_inserted:
+                    inserted += 1
+                else:
+                    duplicates += 1
+        repository.record_step(
+            CrawlStep(
+                run_id=run_id,
+                source_id=source.id,
+                step="dedupe_store",
+                status="success",
+                input_count=len(candidates),
+                output_count=inserted,
+                duration_ms=elapsed(),
+                message=f"Inserted {inserted}, duplicated {duplicates}",
+            )
+        )
+        return inserted, duplicates
+
+    def _progress(self, message: str) -> None:
+        if self.show_progress:
+            print(f"[worker] {message}", flush=True)
+
+
+@contextmanager
+def _timer() -> Iterator[Callable[[], int]]:
+    started = time.perf_counter()
+
+    def elapsed_ms() -> int:
+        return int((time.perf_counter() - started) * 1000)
+
+    yield elapsed_ms

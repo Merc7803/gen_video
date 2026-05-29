@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Name</th>
+      <th>Type</th>
+      <th>Enabled</th>
+      <th>URL / Query</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for source in sources %}
+    <tr>
+      <td>{{ source.id }}</td>
+      <td>{{ source.name }}</td>
+      <td>{{ source.type }}</td>
+      <td>{{ source.enabled }}</td>
+      <td>{{ source.url or source.query }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5">No sources have been synced yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

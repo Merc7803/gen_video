@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime
+from typing import Any
+
+from crawling_agent.domain import ArticleCandidate, CrawlStep, Source, utc_now
+
+
+def _dt(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+class Repository:
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self.connection = connection
+
+    def upsert_sources(self, sources: list[Source]) -> None:
+        now = utc_now().isoformat()
+        self.connection.executemany(
+            """
+            INSERT INTO sources (id, name, type, enabled, url, query, tags_json, language, metadata_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              name=excluded.name,
+              type=excluded.type,
+              enabled=excluded.enabled,
+              url=excluded.url,
+              query=excluded.query,
+              tags_json=excluded.tags_json,
+              language=excluded.language,
+              metadata_json=excluded.metadata_json,
+              updated_at=excluded.updated_at
+            """,
+            [
+                (
+                    source.id,
+                    source.name,
+                    source.type,
+                    int(source.enabled),
+                    source.url,
+                    source.query,
+                    json.dumps(source.tags),
+                    source.language,
+                    json.dumps(source.metadata),
+                    now,
+                )
+                for source in sources
+            ],
+        )
+        self.connection.commit()
+
+    def create_run(self, run_id: str, total_sources: int) -> None:
+        self.connection.execute(
+            """
+            INSERT INTO crawl_runs (id, started_at, status, total_sources)
+            VALUES (?, ?, 'running', ?)
+            """,
+            (run_id, utc_now().isoformat(), total_sources),
+        )
+        self.connection.commit()
+
+    def finish_run(self, run_id: str, status: str, total_candidates: int, inserted_count: int, duplicate_count: int, error_count: int) -> None:
+        self.connection.execute(
+            """
+            UPDATE crawl_runs
+            SET finished_at=?, status=?, total_candidates=?, inserted_count=?, duplicate_count=?, error_count=?
+            WHERE id=?
+            """,
+            (utc_now().isoformat(), status, total_candidates, inserted_count, duplicate_count, error_count, run_id),
+        )
+        self.connection.commit()
+
+    def record_step(self, step: CrawlStep) -> None:
+        self.connection.execute(
+            """
+            INSERT INTO crawl_steps (run_id, source_id, step, status, input_count, output_count, duration_ms, message, error, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                step.run_id,
+                step.source_id,
+                step.step,
+                step.status,
+                step.input_count,
+                step.output_count,
+                step.duration_ms,
+                step.message,
+                step.error,
+                utc_now().isoformat(),
+            ),
+        )
+        self.connection.commit()
+
+    def insert_article(self, article: ArticleCandidate) -> tuple[bool, int | None]:
+        try:
+            cursor = self.connection.execute(
+                """
+                INSERT INTO articles (
+                  title, url, canonical_url, content_hash, source_id, published_at, discovered_at,
+                  summary, content_text, language, tags_json, raw_metadata_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    article.title,
+                    article.url,
+                    article.canonical_url,
+                    article.content_hash,
+                    article.source_id,
+                    _dt(article.published_at),
+                    _dt(article.discovered_at),
+                    article.summary,
+                    article.content_text,
+                    article.language,
+                    json.dumps(article.tags),
+                    json.dumps(article.raw_metadata),
+                    utc_now().isoformat(),
+                ),
+            )
+            self.connection.commit()
+            return True, int(cursor.lastrowid)
+        except sqlite3.IntegrityError:
+            return False, None
+
+    def log(self, level: str, logger: str, message: str, *, run_id: str | None = None, source_id: str | None = None, step: str | None = None, event: str | None = None, extra: dict[str, Any] | None = None) -> None:
+        self.connection.execute(
+            """
+            INSERT INTO app_logs (timestamp, level, logger, run_id, source_id, step, event, message, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (utc_now().isoformat(), level, logger, run_id, source_id, step, event, message, json.dumps(extra or {})),
+        )
+        self.connection.commit()
+
+    def list_articles(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        source_id: str | None = None,
+        keyword: str | None = None,
+        language: str | None = None,
+        tag: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if source_id:
+            clauses.append("a.source_id = ?")
+            params.append(source_id)
+        if keyword:
+            clauses.append("(a.title LIKE ? OR a.summary LIKE ?)")
+            params.extend([f"%{keyword}%", f"%{keyword}%"])
+        if language:
+            clauses.append("a.language = ?")
+            params.append(language)
+        if tag:
+            clauses.append("a.tags_json LIKE ?")
+            params.append(f"%{tag}%")
+        if date_from:
+            clauses.append("COALESCE(a.published_at, a.discovered_at) >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("COALESCE(a.published_at, a.discovered_at) <= ?")
+            params.append(date_to)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.connection.execute(
+            f"""
+            SELECT a.*, s.name AS source_name
+            FROM articles a
+            LEFT JOIN sources s ON s.id = a.source_id
+            {where}
+            ORDER BY COALESCE(a.published_at, a.discovered_at) DESC
+            LIMIT ? OFFSET ?
+            """,
+            (*params, limit, offset),
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def get_article(self, article_id: int) -> dict[str, Any] | None:
+        row = self.connection.execute(
+            """
+            SELECT a.*, s.name AS source_name
+            FROM articles a
+            LEFT JOIN sources s ON s.id = a.source_id
+            WHERE a.id = ?
+            """,
+            (article_id,),
+        ).fetchone()
+        return _row_to_dict(row) if row else None
+
+    def list_sources(self) -> list[dict[str, Any]]:
+        return [_row_to_dict(row) for row in self.connection.execute("SELECT * FROM sources ORDER BY name").fetchall()]
+
+    def list_runs(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT * FROM crawl_runs ORDER BY started_at DESC LIMIT ? OFFSET ?",
+            (limit, offset),
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        row = self.connection.execute("SELECT * FROM crawl_runs WHERE id = ?", (run_id,)).fetchone()
+        return _row_to_dict(row) if row else None
+
+    def list_run_steps(self, run_id: str) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT * FROM crawl_steps WHERE run_id = ? ORDER BY id",
+            (run_id,),
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def list_run_logs(self, run_id: str, limit: int = 200) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT * FROM app_logs WHERE run_id = ? ORDER BY id DESC LIMIT ?",
+            (run_id, limit),
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+
+def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    result = dict(row)
+    for key in ("tags_json", "raw_metadata_json", "metadata_json", "extra_json"):
+        if key in result and result[key]:
+            result[key.removesuffix("_json")] = json.loads(result[key])
+    return result

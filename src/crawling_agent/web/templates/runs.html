@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<table>
+  <thead>
+    <tr>
+      <th>Run</th>
+      <th>Status</th>
+      <th>Started</th>
+      <th>Candidates</th>
+      <th>Inserted</th>
+      <th>Duplicates</th>
+      <th>Errors</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for run in runs %}
+    <tr>
+      <td><a href="/runs/{{ run.id }}">{{ run.id }}</a></td>
+      <td><span class="status">{{ run.status }}</span></td>
+      <td>{{ run.started_at }}</td>
+      <td>{{ run.total_candidates }}</td>
+      <td>{{ run.inserted_count }}</td>
+      <td>{{ run.duplicate_count }}</td>
+      <td>{{ run.error_count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No crawl runs yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

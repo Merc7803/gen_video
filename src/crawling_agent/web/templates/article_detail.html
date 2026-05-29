@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="detail">
+  <h1>{{ article.title }}</h1>
+  <p><a href="{{ article.url }}" target="_blank" rel="noreferrer">{{ article.url }}</a></p>
+  <p><strong>Source:</strong> {{ article.source_name or article.source_id }}</p>
+  <p><strong>Published:</strong> {{ article.published_at or "" }}</p>
+  <p><strong>Summary:</strong> {{ article.summary or "" }}</p>
+  {% if article.content_text %}
+  <h2>Content</h2>
+  <p>{{ article.content_text }}</p>
+  {% endif %}
+  <h2>Metadata</h2>
+  <pre>{{ article.raw_metadata }}</pre>
+</section>
+{% endblock %}

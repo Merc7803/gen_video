@@ -1,0 +1,27 @@
+sources:
+  - id: techcrunch_ai
+    name: TechCrunch AI
+    type: rss
+    url: https://techcrunch.com/category/artificial-intelligence/feed/
+    enabled: true
+    tags: ["technology", "ai"]
+    language: en
+
+  - id: the_verge_ai
+    name: The Verge AI
+    type: rss
+    url: https://www.theverge.com/rss/ai-artificial-intelligence/index.xml
+    enabled: true
+    tags: ["technology", "ai"]
+    language: en
+
+  - id: gdelt_ai_tech
+    name: GDELT AI Technology
+    type: gdelt
+    query: '("artificial intelligence" OR "generative AI" OR "machine learning")'
+    enabled: true
+    max_records: 10
+    retries: 2
+    backoff_seconds: 20
+    tags: ["gdelt", "ai", "technology"]
+    language: en

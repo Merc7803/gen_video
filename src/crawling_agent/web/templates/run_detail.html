@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="detail">
+  <h1>Run {{ run.id }}</h1>
+  <p><strong>Status:</strong> {{ run.status }}</p>
+  <p><strong>Started:</strong> {{ run.started_at }} | <strong>Finished:</strong> {{ run.finished_at or "" }}</p>
+</section>
+
+<h2>Steps</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Source</th>
+      <th>Step</th>
+      <th>Status</th>
+      <th>Input</th>
+      <th>Output</th>
+      <th>Duration</th>
+      <th>Message / Error</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for step in steps %}
+    <tr>
+      <td>{{ step.source_id or "" }}</td>
+      <td>{{ step.step }}</td>
+      <td>{{ step.status }}</td>
+      <td>{{ step.input_count }}</td>
+      <td>{{ step.output_count }}</td>
+      <td>{{ step.duration_ms }} ms</td>
+      <td>{{ step.message or step.error or "" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h2>Logs</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Time</th>
+      <th>Level</th>
+      <th>Source</th>
+      <th>Step</th>
+      <th>Message</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for log in logs %}
+    <tr>
+      <td>{{ log.timestamp }}</td>
+      <td>{{ log.level }}</td>
+      <td>{{ log.source_id or "" }}</td>
+      <td>{{ log.step or "" }}</td>
+      <td>{{ log.message }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
