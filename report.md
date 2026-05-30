@@ -1,13 +1,5 @@
 # AI News Video Agent
 
-## Tóm tắt điều hành
-
-Dự án này nhằm xây dựng một hệ thống AI chuyển tin tức công nghệ và AI được crawl tự động thành video ngắn dọc khoảng 2 phút, tần suất 1 video mỗi ngày, với phong cách gần với dạng Shorts nhịp nhanh, caption lớn, voice-over, cảnh chuyển ngắn, chèn bằng chứng nguồn và asset minh họa. Với bài toán này, kiến trúc **typed multi-agent pipeline** hợp lý hơn một agent duy nhất, vì từng chặng có nhiệm vụ, tập công cụ, mức rủi ro và tiêu chí kiểm soát khác nhau: crawl và chuẩn hóa nguồn, trích xuất dữ kiện, gom cụm trùng lặp, xếp hạng, kiểm chứng bằng chứng, viết script, lập scene, tìm asset, tạo voice, render, QA và publish. OpenAI cũng khuyến nghị chỉ dùng multi-agent khi các tác vụ thật sự tách biệt về chỉ dẫn và công cụ; trường hợp này đáp ứng rõ điều kiện đó. Đồng thời, OpenAI khuyến nghị dùng Responses API, Structured Outputs và Agents SDK để điều phối, guardrails và tracing, thay vì làm mọi thứ bằng prompt tự do khó kiểm soát. citeturn38view2turn4view2turn4view1
-
-Khuyến nghị triển khai thực tế cho dự án này là kiến trúc **evidence-first**: chỉ những dữ kiện đã được chuẩn hóa và gắn nguồn mới được phép đi tiếp sang Script Agent; mọi agent sau đó chỉ làm việc trên JSON typed contracts. Cách này giảm hallucination, làm QA dễ hơn và giúp thay thế từng agent độc lập mà không phá toàn bộ pipeline. Ở tầng dữ liệu, một MVP chạy trên một máy hoàn toàn có thể dùng SQLite ở chế độ WAL, cộng FTS5 và JSON functions: WAL cho phép đọc/ghi đồng thời tốt hơn, FTS5 hỗ trợ tìm kiếm toàn văn cho kho bài viết và JSON functions đủ để lưu state linh hoạt mà chưa cần kéo thêm hạ tầng nặng. citeturn10view0turn11view1turn11view2turn11view4
-
-Về go-to-market, có hai đường rõ ràng. Nếu ưu tiên **chi phí thấp, kiểm soát cao, style gần các video Shorts tham chiếu**, stack mạnh nhất là **Remotion + FFmpeg + MoviePy + edge-tts/Google Cloud TTS/ElevenLabs**, kết hợp asset từ Pexels/Unsplash và screenshot bài báo qua Playwright. Nếu ưu tiên **ra MVP thật nhanh, ít code phần dựng video**, hai công cụ thương mại đáng cân nhắc nhất là **Pictory** và **InVideo AI** vì đều có luồng script-to-video, captions/subtitles, voice/video automation và thư viện stock sẵn; còn HeyGen, Synthesia và D-ID phù hợp hơn khi muốn phong cách “presenter/avatar” rõ ràng hơn là video news-recap không lộ mặt dẫn. citeturn21view3turn21view2turn23view0turn35view3turn34view0turn30view1turn33view0turn33view1turn31view0turn31view1turn31view2turn31view3turn31view5
-
 ## Tổng quan dự án
 
 ### Mục tiêu dự án
@@ -387,15 +379,15 @@ Nguồn chính cho bảng trên:
 
 #### Công cụ trả phí hoặc SaaS
 
-| Công cụ | Điểm mạnh chính | Điều đáng lưu ý | Độ phù hợp với video mục tiêu |
-|---|---|---|---|
-| Pictory | script/blog/url-to-video, auto captions, auto summarize, API access, có stock từ Getty/Storyblocks và voice tích hợp | dễ ra MVP, nhưng mức kiểm soát timeline thấp hơn code-first; chất “template SaaS” dễ lộ nếu không tinh chỉnh | **Phù hợp cao** nếu muốn ra sớm với ít code |
-| InVideo AI | từ prompt có thể viết script, thêm visuals, voiceover, subtitles; có 16M+ stock và nhiều model/video stack | nhanh và nhiều tính năng, nhưng control chi tiết motion/source card thường không chặt bằng Remotion | **Phù hợp cao** cho MVP tốc độ |
-| HeyGen | mạnh về avatar, text/audio/image-to-video, API docs rõ, hỗ trợ nhiều avatars/voices | hợp video presenter hơn video news-recap không lộ MC | **Phù hợp trung bình** |
-| Synthesia | mạnh về avatar doanh nghiệp, personal avatars, API access ở plan cao hơn | rất tốt cho training/explainer có presenter, nhưng có thể không đúng thẩm mỹ “news montage nhanh” | **Phù hợp trung bình** |
-| D-ID | API talking-head từ một ảnh, scale tốt cho video nói đầu người | thiên về talking head hơn là montage nhiều asset công nghệ | **Phù hợp thấp đến trung bình** nếu không muốn avatar |
-| ElevenLabs | TTS/dubbing rất mạnh, từ gói thấp đã có commercial license và API rõ | là lớp giọng đọc tốt, nhưng không thay Render Engine | **Rất phù hợp** như lớp voice cao cấp |
-| Google Cloud TTS | API enterprise mạnh, có SSML, giá rõ ràng, free usage theo model | cần cấu hình cloud; chất giọng vẫn cần thử nghiệm với tiếng Việt cho đúng tone kênh | **Phù hợp cao** như lớp voice ổn định |
+| Công cụ          | Điểm mạnh chính                                                                                                      | Điều đáng lưu ý                                                                                              | Độ phù hợp với video mục tiêu                         |
+| ------------------| ----------------------------------------------------------------------------------------------------------------------| --------------------------------------------------------------------------------------------------------------| -------------------------------------------------------|
+| Pictory          | script/blog/url-to-video, auto captions, auto summarize, API access, có stock từ Getty/Storyblocks và voice tích hợp | dễ ra MVP, nhưng mức kiểm soát timeline thấp hơn code-first; chất “template SaaS” dễ lộ nếu không tinh chỉnh | **Phù hợp cao** nếu muốn ra sớm với ít code           |
+| InVideo AI       | từ prompt có thể viết script, thêm visuals, voiceover, subtitles; có 16M+ stock và nhiều model/video stack           | nhanh và nhiều tính năng, nhưng control chi tiết motion/source card thường không chặt bằng Remotion          | **Phù hợp cao** cho MVP tốc độ                        |
+| HeyGen           | mạnh về avatar, text/audio/image-to-video, API docs rõ, hỗ trợ nhiều avatars/voices                                  | hợp video presenter hơn video news-recap không lộ MC                                                         | **Phù hợp trung bình**                                |
+| Synthesia        | mạnh về avatar doanh nghiệp, personal avatars, API access ở plan cao hơn                                             | rất tốt cho training/explainer có presenter, nhưng có thể không đúng thẩm mỹ “news montage nhanh”            | **Phù hợp trung bình**                                |
+| D-ID             | API talking-head từ một ảnh, scale tốt cho video nói đầu người                                                       | thiên về talking head hơn là montage nhiều asset công nghệ                                                   | **Phù hợp thấp đến trung bình** nếu không muốn avatar |
+| ElevenLabs       | TTS/dubbing rất mạnh, từ gói thấp đã có commercial license và API rõ                                                 | là lớp giọng đọc tốt, nhưng không thay Render Engine                                                         | **Rất phù hợp** như lớp voice cao cấp                 |
+| Google Cloud TTS | API enterprise mạnh, có SSML, giá rõ ràng, free usage theo model                                                     | cần cấu hình cloud; chất giọng vẫn cần thử nghiệm với tiếng Việt cho đúng tone kênh                          | **Phù hợp cao** như lớp voice ổn định                 |
 
 Nguồn chính cho bảng trên: 
 - Pictory pricing/features; 
@@ -405,6 +397,45 @@ Nguồn chính cho bảng trên:
 - D-ID API page; 
 - ElevenLabs pricing/API; 
 - Google Cloud TTS docs/pricing. 
+
+#### TTS cost estimate
+
+| Tool                              | Giá tham khảo                        | Phù hợp                      | Ước tính cho 30 video × 2 phút                                      |
+| -----------------------------------| -------------------------------------:| ------------------------------| --------------------------------------------------------------------:|
+| edge-tts                          | Free                                 | MVP tiết kiệm                | **$0**                                                              |
+| gTTS                              | Free library                         | Fallback/dev                 | **$0**                                                              |
+| ElevenLabs Free                   | $0, 10k credits/tháng                | Test nhỏ                     | thường không đủ 60 phút/tháng                                       |
+| ElevenLabs Starter                | $6/tháng, 30k credits/tháng          | Voice tốt hơn MVP            | có thể thiếu nếu 60 phút/tháng                                      |
+| ElevenLabs Creator                | $11/tháng, 121k credits/tháng        | Khuyến nghị cho 1 video/ngày | **~$11/tháng**                                                      |
+| Google Cloud TTS Chirp 3 HD       | 0–1M chars free; sau đó $30/1M chars | Production ổn định           | 60 phút voice thường vẫn dưới 1M chars ⇒ **$0 nếu trong free tier** |
+| Google Cloud TTS Standard/WaveNet | 0–4M chars free; sau đó $4/1M chars  | Tiết kiệm/ổn định            | **$0 nếu trong free tier**                                          |
+
+Nguồn tham khảo:
+
+- ElevenLabs pricing: https://elevenlabs.io/pricing/
+- Google Cloud TTS pricing: https://cloud.google.com/text-to-speech/pricing
+- edge-tts: https://github.com/rany2/edge-tts
+- gTTS: https://pypi.org/project/gTTS/
+
+#### Video SaaS / avatar cost estimate
+
+| Tool                   | Giá tham khảo                                             | Khả năng đáp ứng 30 video × 2 phút/tháng     | Nhận định                                       |
+| ------------------------| ----------------------------------------------------------:| ----------------------------------------------| -------------------------------------------------|
+| Pictory API Self-Serve | **$79/tháng**, billed annually, gồm **120 video minutes** | Đủ cho 60 phút/tháng nếu retry không quá cao | SaaS video tốt nhất nếu muốn giảm effort render |
+| HeyGen Creator         | **$29/tháng**, 600 credits                                | Cần kiểm tra credit mapping thực tế          | Hợp avatar/presenter hơn montage                |
+| HeyGen Pro             | **$49/tháng**, 1,000 credits                              | Cần kiểm tra credit mapping thực tế          | Hợp nếu cần video avatar nhiều hơn              |
+| Synthesia Starter      | **$29/tháng**, khoảng 10 phút video/tháng                 | Không đủ cho 60 phút/tháng                   | Không hợp nếu 1 video/ngày, 2 phút/video        |
+| Synthesia Creator      | **$89/tháng**, khoảng 30 phút video/tháng                 | Vẫn thiếu cho 60 phút/tháng                  | Hợp corporate/presenter, không tối ưu cost      |
+| InVideo                | credit-based, pricing thay đổi theo model/agent           | Cần kiểm tra live                            | Hợp demo/creative generation, chưa nên lock-in  |
+| D-ID                   | API pricing cần kiểm tra live                             | Cần kiểm tra live                            | Chỉ dùng nếu cần talking-head                   |
+
+Nguồn tham khảo:
+
+- Pictory API pricing: https://pictory.ai/pictory-api-pricing
+- HeyGen pricing: https://www.heygen.com/pricing
+- Synthesia pricing: https://www.synthesia.io/pricing
+- InVideo pricing: https://invideo.io/pricing/
+- D-ID API: https://www.d-id.com/api/
 
 ### Khuyến nghị công cụ theo giai đoạn
 
@@ -433,7 +464,7 @@ Lý do là Pexels cho phép dùng ảnh/video miễn phí, có API cho cả phot
 
 #### Ước lượng chi phí OpenAI hằng tháng cho 1 video/ngày
 
-Giả sử phần lớn bước reasoning chạy bằng model mini có giá vào khoảng **$0.75 / 1M input tokens** và **$4.50 / 1M output tokens** ở processing tiêu chuẩn, có thể ước lượng như sau: citeturn5view0
+Giả sử phần lớn bước reasoning chạy bằng model mini có giá vào khoảng **$0.75 / 1M input tokens** và **$4.50 / 1M output tokens** ở processing tiêu chuẩn, có thể ước lượng như sau:
 
 | Mức dùng | Giả định mỗi ngày | Ước lượng/tháng |
 |---|---|---|
