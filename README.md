@@ -568,7 +568,9 @@ venv\Scripts\pre-commit.exe run --all-files
 
 ### TODO cho ingestion và extraction
 
-- [ ] Lập danh sách nguồn RSS/sitemap chính thức mảng AI/công nghệ
+- [x] Lập danh sách nguồn RSS/sitemap chính thức mảng AI/công nghệ
+  (giới hạn trong Speech AI và Conversational AI):
+  [`docs/sources/speech-conversation-ai-sources.md`](docs/sources/speech-conversation-ai-sources.md)
 
 - [ ] Tạo `SourceConfig` schema
 
