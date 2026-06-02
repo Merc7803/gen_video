@@ -33,7 +33,7 @@ FastAPI UI/API
 ## Main Components
 
 ```text
-src/crawling_agent/
+agents/crawling_agent/
   api/             FastAPI app, JSON endpoints, and HTML routes
   config/          Runtime settings and source config loading
   domain/          Shared dataclasses used across layers

@@ -28,7 +28,7 @@ crawling-agent-worker = "crawling_agent.worker.__main__:main"
 crawling-agent-init-db = "crawling_agent.storage.__main__:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["agents"]
 
 [tool.setuptools.package-data]
 crawling_agent = ["web/templates/*.html", "web/static/*.css"]

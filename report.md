@@ -11,7 +11,6 @@ Repository này nên được định vị như một hệ thống tạo “AI t
 - tạo video khoảng 2 phút với script tiếng Việt, caption, shot plan, voice-over, asset sourcing, render và QA;
 - xuất bản có kiểm soát lên YouTube Shorts, TikTok hoặc workflow nội bộ;
 
-
 Về lớp thu thập dữ liệu, `feedparser` hỗ trợ RSS/Atom và có cả các tính năng HTTP như ETag/Last-Modified; Trafilatura hỗ trợ crawl, discovery, extraction phần nội dung chính và metadata từ web; Playwright hỗ trợ chụp screenshot toàn trang hoặc từng phần tử, rất hữu ích để lấy visual proof cho scene công nghệ. Nếu cần mở rộng phạm vi toàn cầu, GDELT DOC 2.0 API cho phép tìm kiếm tin trong 65 ngôn ngữ, có đầu ra JSON, đồng thời hỗ trợ tìm bài và hình ảnh theo query.
 
 ### Phạm vi nên làm trước
@@ -104,7 +103,7 @@ crawl/extraction cần scraper và parser; evidence cần policy kiểm chứng 
 - **JSON columns/JSON functions** để lưu evidence arrays, scene specs, QA reports;
 - **object storage cục bộ hoặc S3-compatible** cho HTML gốc, screenshot, audio, video render, subtitles, thumbnail.
 
-SQLite WAL thường nhanh hơn rollback journal trong đa số kịch bản và cho phép reader không chặn writer; FTS5 là virtual table module dành cho full-text search; JSON functions cho phép trích, gom và thao tác cấu trúc JSON ngay trong SQL. Với quy mô 1 video/ngày, đây là điểm cân bằng rất tốt giữa đơn giản và đủ mạnh. Khi vượt quá một máy hoặc cần nhiều worker phân tán, có thể chuyển metadata sang PostgreSQL nhưng giữ nguyên JSON contracts phía agent. 
+SQLite WAL thường nhanh hơn rollback journal trong đa số kịch bản và cho phép reader không chặn writer; FTS5 là virtual table module dành cho full-text search; JSON functions cho phép trích, gom và thao tác cấu trúc JSON ngay trong SQL. Với quy mô 1 video/ngày, đây là điểm cân bằng rất tốt giữa đơn giản và đủ mạnh. Khi vượt quá một máy hoặc cần nhiều worker phân tán, có thể chuyển metadata sang PostgreSQL nhưng giữ nguyên JSON contracts phía agent.
 
 ### Nhịp chạy hằng ngày
 
@@ -130,7 +129,7 @@ flowchart LR
 ### Danh sách agent
 
 | Agent | Vai trò chính | Input typed | Output typed | Lỗi phổ biến cần chặn |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Ingestion | Lấy feed/article candidates từ RSS, sitemap, GDELT, manual seeds | `SourceConfig[]` | `RawCandidate[]` | timeout, soft-block, duplicate URL |
 | Extraction | Trích text chính, metadata, canonical URL, screenshot refs | `RawCandidate[]` | `ExtractedArticle[]` | lấy nhầm navigation/footer, thiếu ngày |
 | Dedupe/Clustering | Gộp bài trùng URL/canonical/sự kiện | `ExtractedArticle[]` | `StoryCluster[]` | merge nhầm 2 sự kiện gần nhau |
@@ -323,7 +322,7 @@ Có ba lựa chọn triển khai phù hợp:
 - **content logs**: bao nhiêu candidates, bao nhiêu clusters, bao nhiêu claims unsupported, lý do reject;
 - **render logs**: duration, FPS, bitrate, subtitle overflow, loudness.
 
-OpenAI Agents SDK có built-in support cho tracing để theo dõi tools, handoff và guardrails; đây là nền tảng tốt để instrument pipeline. OpenAI cũng khuyến nghị dùng evals để kiểm tra chất lượng workflow. 
+OpenAI Agents SDK có built-in support cho tracing để theo dõi tools, handoff và guardrails; đây là nền tảng tốt để instrument pipeline. OpenAI cũng khuyến nghị dùng evals để kiểm tra chất lượng workflow.
 
 Khuyến nghị dashboard KPI tối thiểu:
 
@@ -352,7 +351,7 @@ Với OpenAI, nên tận dụng Structured Outputs để giảm parsing failure,
 
 ### Ghi chú quan trọng về dữ liệu và quyền riêng tư
 
-Zero Data Retention/Modified Abuse Monitoring là tuỳ chọn cần phê duyệt. Nếu có các dữ liệu nhạy cảm hay bảo mật, cần đặt `store=false` ở các chặng phù hợp và tránh đẩy asset không cần thiết lên API. Đáng chú ý, `/v1/videos` có quy trình lưu dữ liệu trong lúc xử lý rồi giữ thêm cho download và abuse monitoring, và hiện không tương thích với ZDR/MAM. 
+Zero Data Retention/Modified Abuse Monitoring là tuỳ chọn cần phê duyệt. Nếu có các dữ liệu nhạy cảm hay bảo mật, cần đặt `store=false` ở các chặng phù hợp và tránh đẩy asset không cần thiết lên API. Đáng chú ý, `/v1/videos` có quy trình lưu dữ liệu trong lúc xử lý rồi giữ thêm cho download và abuse monitoring, và hiện không tương thích với ZDR/MAM.
 
 ## Công cụ tạo video, giọng đọc và giả định chi phí
 
@@ -363,52 +362,54 @@ Video mục tiêu là dạng **Shorts dọc 9:16, nhịp nhanh, caption đốt t
 #### Công cụ miễn phí hoặc thiên về code-first
 
 | Công cụ | Loại | Điểm mạnh chính | Điểm yếu chính | Độ phù hợp với video mục tiêu |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Remotion | code-first video engine | dựng video bằng code, có captions, server-side rendering, hỗ trợ Cloud Run/Lambda trong ecosystem | cần đội dev và quy trình template hóa tốt | **Rất phù hợp** cho style Shorts có typography và motion chuẩn |
 | FFmpeg | render/encode engine | subtitles filter, loudness normalization, encode mạnh và ổn định | khó maintain nếu làm toàn bộ logic bằng filter graph thuần | **Rất phù hợp** như backend render và QA media |
 | MoviePy | Python video editing | đọc/ghi nhiều format phổ biến, thao tác timeline bằng Python dễ hơn FFmpeg thuần | chậm và kém tối ưu hơn khi project phức tạp | **Phù hợp** cho glue layer/prototype, không nên gánh render nặng một mình |
 | edge-tts | TTS miễn phí qua Python | không cần API key, có thể xuất audio và `.srt` trực tiếp | phụ thuộc dịch vụ Edge online, không phải dịch vụ doanh nghiệp có SLA | **Phù hợp** cho MVP tiết kiệm |
 | gTTS | TTS Python nhẹ | cực đơn giản để bắt đầu, xuất MP3 nhanh | dùng Google Translate TTS undocumented, có thể vỡ upstream và không phù hợp production nghiêm túc | **Chỉ phù hợp** cho thử nghiệm rất sớm |
 
-Nguồn chính cho bảng trên: 
-- Remotion docs cho hướng project/captions/rendering; 
-- FFmpeg docs cho `subtitles` và `loudnorm`; 
-- MoviePy trên PyPI; 
-- edge-tts README; 
+Nguồn chính cho bảng trên:
+
+- Remotion docs cho hướng project/captions/rendering;
+- FFmpeg docs cho `subtitles` và `loudnorm`;
+- MoviePy trên PyPI;
+- edge-tts README;
 - gTTS trên PyPI.
 
 #### Công cụ trả phí hoặc SaaS
 
-| Công cụ          | Điểm mạnh chính                                                                                                      | Điều đáng lưu ý                                                                                              | Độ phù hợp với video mục tiêu                         |
-| ------------------| ----------------------------------------------------------------------------------------------------------------------| --------------------------------------------------------------------------------------------------------------| -------------------------------------------------------|
-| Pictory          | script/blog/url-to-video, auto captions, auto summarize, API access, có stock từ Getty/Storyblocks và voice tích hợp | dễ ra MVP, nhưng mức kiểm soát timeline thấp hơn code-first; chất “template SaaS” dễ lộ nếu không tinh chỉnh | **Phù hợp cao** nếu muốn ra sớm với ít code           |
-| InVideo AI       | từ prompt có thể viết script, thêm visuals, voiceover, subtitles; có 16M+ stock và nhiều model/video stack           | nhanh và nhiều tính năng, nhưng control chi tiết motion/source card thường không chặt bằng Remotion          | **Phù hợp cao** cho MVP tốc độ                        |
-| HeyGen           | mạnh về avatar, text/audio/image-to-video, API docs rõ, hỗ trợ nhiều avatars/voices                                  | hợp video presenter hơn video news-recap không lộ MC                                                         | **Phù hợp trung bình**                                |
-| Synthesia        | mạnh về avatar doanh nghiệp, personal avatars, API access ở plan cao hơn                                             | rất tốt cho training/explainer có presenter, nhưng có thể không đúng thẩm mỹ “news montage nhanh”            | **Phù hợp trung bình**                                |
-| D-ID             | API talking-head từ một ảnh, scale tốt cho video nói đầu người                                                       | thiên về talking head hơn là montage nhiều asset công nghệ                                                   | **Phù hợp thấp đến trung bình** nếu không muốn avatar |
-| ElevenLabs       | TTS/dubbing rất mạnh, từ gói thấp đã có commercial license và API rõ                                                 | là lớp giọng đọc tốt, nhưng không thay Render Engine                                                         | **Rất phù hợp** như lớp voice cao cấp                 |
-| Google Cloud TTS | API enterprise mạnh, có SSML, giá rõ ràng, free usage theo model                                                     | cần cấu hình cloud; chất giọng vẫn cần thử nghiệm với tiếng Việt cho đúng tone kênh                          | **Phù hợp cao** như lớp voice ổn định                 |
+| Công cụ | Điểm mạnh chính | Điều đáng lưu ý | Độ phù hợp với video mục tiêu |
+| --- | --- | --- | --- |
+| Pictory | script/blog/url-to-video, auto captions, auto summarize, API access, có stock từ Getty/Storyblocks và voice tích hợp | dễ ra MVP, nhưng mức kiểm soát timeline thấp hơn code-first; chất “template SaaS” dễ lộ nếu không tinh chỉnh | **Phù hợp cao** nếu muốn ra sớm với ít code |
+| InVideo AI | từ prompt có thể viết script, thêm visuals, voiceover, subtitles; có 16M+ stock và nhiều model/video stack | nhanh và nhiều tính năng, nhưng control chi tiết motion/source card thường không chặt bằng Remotion | **Phù hợp cao** cho MVP tốc độ |
+| HeyGen | mạnh về avatar, text/audio/image-to-video, API docs rõ, hỗ trợ nhiều avatars/voices | hợp video presenter hơn video news-recap không lộ MC | **Phù hợp trung bình** |
+| Synthesia | mạnh về avatar doanh nghiệp, personal avatars, API access ở plan cao hơn | rất tốt cho training/explainer có presenter, nhưng có thể không đúng thẩm mỹ “news montage nhanh” | **Phù hợp trung bình** |
+| D-ID | API talking-head từ một ảnh, scale tốt cho video nói đầu người | thiên về talking head hơn là montage nhiều asset công nghệ | **Phù hợp thấp đến trung bình** nếu không muốn avatar |
+| ElevenLabs | TTS/dubbing rất mạnh, từ gói thấp đã có commercial license và API rõ | là lớp giọng đọc tốt, nhưng không thay Render Engine | **Rất phù hợp** như lớp voice cao cấp |
+| Google Cloud TTS | API enterprise mạnh, có SSML, giá rõ ràng, free usage theo model | cần cấu hình cloud; chất giọng vẫn cần thử nghiệm với tiếng Việt cho đúng tone kênh | **Phù hợp cao** như lớp voice ổn định |
 
-Nguồn chính cho bảng trên: 
-- Pictory pricing/features; 
-- InVideo pricing và AI Video Generator; 
-- HeyGen pricing; 
-- Synthesia pricing; 
-- D-ID API page; 
-- ElevenLabs pricing/API; 
-- Google Cloud TTS docs/pricing. 
+Nguồn chính cho bảng trên:
+
+- Pictory pricing/features;
+- InVideo pricing và AI Video Generator;
+- HeyGen pricing;
+- Synthesia pricing;
+- D-ID API page;
+- ElevenLabs pricing/API;
+- Google Cloud TTS docs/pricing.
 
 #### TTS cost estimate
 
-| Tool                              | Giá tham khảo                        | Phù hợp                      | Ước tính cho 30 video × 2 phút                                      |
-| -----------------------------------| -------------------------------------:| ------------------------------| --------------------------------------------------------------------:|
-| edge-tts                          | Free                                 | MVP tiết kiệm                | **$0**                                                              |
-| gTTS                              | Free library                         | Fallback/dev                 | **$0**                                                              |
-| ElevenLabs Free                   | $0, 10k credits/tháng                | Test nhỏ                     | thường không đủ 60 phút/tháng                                       |
-| ElevenLabs Starter                | $6/tháng, 30k credits/tháng          | Voice tốt hơn MVP            | có thể thiếu nếu 60 phút/tháng                                      |
-| ElevenLabs Creator                | $11/tháng, 121k credits/tháng        | Khuyến nghị cho 1 video/ngày | **~$11/tháng**                                                      |
-| Google Cloud TTS Chirp 3 HD       | 0–1M chars free; sau đó $30/1M chars | Production ổn định           | 60 phút voice thường vẫn dưới 1M chars ⇒ **$0 nếu trong free tier** |
-| Google Cloud TTS Standard/WaveNet | 0–4M chars free; sau đó $4/1M chars  | Tiết kiệm/ổn định            | **$0 nếu trong free tier**                                          |
+| Tool | Giá tham khảo | Phù hợp | Ước tính cho 30 video × 2 phút |
+| --- | --- | --- | --- |
+| edge-tts | Free | MVP tiết kiệm | **$0** |
+| gTTS | Free library | Fallback/dev | **$0** |
+| ElevenLabs Free | $0, 10k credits/tháng | Test nhỏ | thường không đủ 60 phút/tháng |
+| ElevenLabs Starter | $6/tháng, 30k credits/tháng | Voice tốt hơn MVP | có thể thiếu nếu 60 phút/tháng |
+| ElevenLabs Creator | $11/tháng, 121k credits/tháng | Khuyến nghị cho 1 video/ngày | **\~$11/tháng** |
+| Google Cloud TTS Chirp 3 HD | 0–1M chars free; sau đó $30/1M chars | Production ổn định | 60 phút voice thường vẫn dưới 1M chars ⇒ **$0 nếu trong free tier** |
+| Google Cloud TTS Standard/WaveNet | 0–4M chars free; sau đó $4/1M chars | Tiết kiệm/ổn định | **$0 nếu trong free tier** |
 
 Nguồn tham khảo:
 
@@ -419,15 +420,15 @@ Nguồn tham khảo:
 
 #### Video SaaS / avatar cost estimate
 
-| Tool                   | Giá tham khảo                                             | Khả năng đáp ứng 30 video × 2 phút/tháng     | Nhận định                                       |
-| ------------------------| ----------------------------------------------------------:| ----------------------------------------------| -------------------------------------------------|
+| Tool | Giá tham khảo | Khả năng đáp ứng 30 video × 2 phút/tháng | Nhận định |
+| --- | --- | --- | --- |
 | Pictory API Self-Serve | **$79/tháng**, billed annually, gồm **120 video minutes** | Đủ cho 60 phút/tháng nếu retry không quá cao | SaaS video tốt nhất nếu muốn giảm effort render |
-| HeyGen Creator         | **$29/tháng**, 600 credits                                | Cần kiểm tra credit mapping thực tế          | Hợp avatar/presenter hơn montage                |
-| HeyGen Pro             | **$49/tháng**, 1,000 credits                              | Cần kiểm tra credit mapping thực tế          | Hợp nếu cần video avatar nhiều hơn              |
-| Synthesia Starter      | **$29/tháng**, khoảng 10 phút video/tháng                 | Không đủ cho 60 phút/tháng                   | Không hợp nếu 1 video/ngày, 2 phút/video        |
-| Synthesia Creator      | **$89/tháng**, khoảng 30 phút video/tháng                 | Vẫn thiếu cho 60 phút/tháng                  | Hợp corporate/presenter, không tối ưu cost      |
-| InVideo                | credit-based, pricing thay đổi theo model/agent           | Cần kiểm tra live                            | Hợp demo/creative generation, chưa nên lock-in  |
-| D-ID                   | API pricing cần kiểm tra live                             | Cần kiểm tra live                            | Chỉ dùng nếu cần talking-head                   |
+| HeyGen Creator | **$29/tháng**, 600 credits | Cần kiểm tra credit mapping thực tế | Hợp avatar/presenter hơn montage |
+| HeyGen Pro | **$49/tháng**, 1,000 credits | Cần kiểm tra credit mapping thực tế | Hợp nếu cần video avatar nhiều hơn |
+| Synthesia Starter | **$29/tháng**, khoảng 10 phút video/tháng | Không đủ cho 60 phút/tháng | Không hợp nếu 1 video/ngày, 2 phút/video |
+| Synthesia Creator | **$89/tháng**, khoảng 30 phút video/tháng | Vẫn thiếu cho 60 phút/tháng | Hợp corporate/presenter, không tối ưu cost |
+| InVideo | credit-based, pricing thay đổi theo model/agent | Cần kiểm tra live | Hợp demo/creative generation, chưa nên lock-in |
+| D-ID | API pricing cần kiểm tra live | Cần kiểm tra live | Chỉ dùng nếu cần talking-head |
 
 Nguồn tham khảo:
 
@@ -446,7 +447,7 @@ Nguồn tham khảo:
 - TTS: **ElevenLabs** hoặc **Google Cloud TTS**; nếu tối ưu chi phí thì bắt đầu bằng **edge-tts**
 - Asset stock: **Pexels trước**, **Unsplash** cho ảnh tĩnh khi cần, sau đó mở rộng paid stock nếu thương mại hóa cao
 
-Lý do là Pexels cho phép dùng ảnh/video miễn phí, có API cho cả photo/video, có lựa chọn orientation portrait và video size tới Full HD/4K theo endpoint; Unsplash cũng cho phép dùng ảnh miễn phí nhưng API yêu cầu hotlinking trực tiếp tới URL của họ. Với video dọc, Pexels đặc biệt thuận lợi vì endpoint hỗ trợ orientation `portrait` cho ảnh và video. 
+Lý do là Pexels cho phép dùng ảnh/video miễn phí, có API cho cả photo/video, có lựa chọn orientation portrait và video size tới Full HD/4K theo endpoint; Unsplash cũng cho phép dùng ảnh miễn phí nhưng API yêu cầu hotlinking trực tiếp tới URL của họ. Với video dọc, Pexels đặc biệt thuận lợi vì endpoint hỗ trợ orientation `portrait` cho ảnh và video.
 
 **Khuyến nghị nhanh nhất để lên MVP**
 
@@ -467,18 +468,18 @@ Lý do là Pexels cho phép dùng ảnh/video miễn phí, có API cho cả phot
 Giả sử phần lớn bước reasoning chạy bằng model mini có giá vào khoảng **$0.75 / 1M input tokens** và **$4.50 / 1M output tokens** ở processing tiêu chuẩn, có thể ước lượng như sau:
 
 | Mức dùng | Giả định mỗi ngày | Ước lượng/tháng |
-|---|---|---|
+| --- | --- | --- |
 | Thấp | 120k input + 8k output | khoảng **USD 3.78/tháng** |
 | Cơ sở | 200k input + 10k output | khoảng **USD 5.85/tháng** |
 | Cao | 500k input + 20k output | khoảng **USD 13.95/tháng** |
 
-Các phép tính trên dùng đúng đơn giá nêu trên và chỉ là **giả định vận hành** để ra quyết định kiến trúc, không phải báo giá cuối cùng. 
+Các phép tính trên dùng đúng đơn giá nêu trên và chỉ là **giả định vận hành** để ra quyết định kiến trúc, không phải báo giá cuối cùng.
 
 ## Đạo đức, pháp lý, review thủ công và bảo mật
 
 ### Bản quyền, license và sử dụng nguồn
 
-Mặc định làm theo nguyên tắc **evidence-first, asset-licensed, source-attributed**. Với asset stock, Pexels cho phép tải và dùng ảnh/video miễn phí, kể cả chỉnh sửa; nhưng không được bán bản sao nguyên trạng và không nên dùng hình người nhận diện được theo cách gây hại hay xúc phạm. Unsplash cũng cho phép dùng ảnh miễn phí, nhưng không được bán nguyên trạng và không được gom ảnh để tạo dịch vụ cạnh tranh tương tự; API của Unsplash còn yêu cầu hotlinking thay vì mirror ảnh tùy tiện. 
+Mặc định làm theo nguyên tắc **evidence-first, asset-licensed, source-attributed**. Với asset stock, Pexels cho phép tải và dùng ảnh/video miễn phí, kể cả chỉnh sửa; nhưng không được bán bản sao nguyên trạng và không nên dùng hình người nhận diện được theo cách gây hại hay xúc phạm. Unsplash cũng cho phép dùng ảnh miễn phí, nhưng không được bán nguyên trạng và không được gom ảnh để tạo dịch vụ cạnh tranh tương tự; API của Unsplash còn yêu cầu hotlinking thay vì mirror ảnh tùy tiện.
 
 Với nội dung báo chí, nêu rõ chính sách nội bộ:
 
@@ -490,7 +491,7 @@ Với nội dung báo chí, nêu rõ chính sách nội bộ:
 
 ### Disclosure cho nội dung AI
 
-Nếu publish lên YouTube, YouTube yêu cầu creator disclose khi dùng AI để tạo hoặc thay đổi có ý nghĩa các nội dung mang tính photorealistic; YouTube Data API cũng có trường `status.containsSyntheticMedia`. Với TikTok, nền tảng này yêu cầu gắn nhãn cho nội dung AI-generated chứa hình/âm thanh/video realistic và có thể tự động gắn nhãn qua Content Credentials/C2PA. Đây là lý do Publish Agent phải có cờ disclosure trong payload, thay vì coi đây là việc làm thủ công ngoài hệ thống. 
+Nếu publish lên YouTube, YouTube yêu cầu creator disclose khi dùng AI để tạo hoặc thay đổi có ý nghĩa các nội dung mang tính photorealistic; YouTube Data API cũng có trường `status.containsSyntheticMedia`. Với TikTok, nền tảng này yêu cầu gắn nhãn cho nội dung AI-generated chứa hình/âm thanh/video realistic và có thể tự động gắn nhãn qua Content Credentials/C2PA. Đây là lý do Publish Agent phải có cờ disclosure trong payload, thay vì coi đây là việc làm thủ công ngoài hệ thống.
 
 ### Điểm review thủ công bắt buộc
 
@@ -518,152 +519,258 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 ### TODO cho phần nền tảng
 
-- [ ] Tạo cấu trúc repo chuẩn: `agents/`, `schemas/`, `orchestrator/`, `pipelines/`, `render/`, `tests/`, `docs/`
+- [x] Tạo cấu trúc repo chuẩn: `agents/`, `schemas/`, `orchestrator/`, `pipelines/`, `render/`, `tests/`, `docs/`
+
 - [ ] Chuẩn hóa `README.md` là nguồn tài liệu chính
+
 - [ ] Thêm quy ước export sang `docs/README.pdf` và `docs/README.docx`
+
 - [ ] Viết file `.env.example`
+
 - [ ] Thiết lập quản lý secrets cho local và CI
+
 - [ ] Chọn chiến lược versioning cho JSON schemas
+
 - [ ] Tạo rule lint cho JSON, Python/TypeScript, Markdown
+
 - [ ] Tạo pre-commit hooks
 
 ### TODO cho ingestion và extraction
 
 - [ ] Lập danh sách nguồn RSS/sitemap chính thức mảng AI/công nghệ
+
 - [ ] Tạo `SourceConfig` schema
+
 - [ ] Viết connector RSS bằng `feedparser`
+
 - [ ] Viết connector sitemap/feed discovery
+
 - [ ] Tạo connector GDELT query theo chủ đề công nghệ/AI
+
 - [ ] Chuẩn hóa fetch timeout, retry, user-agent, robots awareness
+
 - [ ] Lưu raw HTML/feed payload vào object store
+
 - [ ] Tích hợp Trafilatura để extract text chính và metadata
+
 - [ ] Tích hợp Playwright để chụp screenshot bài báo khi cần
+
 - [ ] Viết canonical URL normalizer
+
 - [ ] Viết ngôn ngữ phát hiện và chuẩn hóa timezone/ngày giờ
+
 - [ ] Viết bộ lọc bài quá ngắn, bài gallery, bài forum không phù hợp
+
 - [ ] Viết parser cho ngày publish bị thiếu hoặc format lạ
 
 ### TODO cho clustering, ranking và evidence
 
 - [ ] Thiết kế schema `StoryCluster`
+
 - [ ] Viết rule dedupe theo canonical URL
+
 - [ ] Viết rule dedupe theo title similarity
+
 - [ ] Viết rule cluster theo entity + event keywords + thời gian
+
 - [ ] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
+
 - [ ] Tạo blacklist cho clickbait/headline rác
+
 - [ ] Thiết kế `EvidencePack` schema
+
 - [ ] Ép mọi claim phải có `citations[]`
+
 - [ ] Tạo danh sách từ/cụm từ cấm dùng khi không có bằng chứng
+
 - [ ] Viết prompt/fn cho fact-check pass đầu
+
 - [ ] Viết policy `needs_review`
+
 - [ ] Tạo giao diện review đơn giản cho editor xác nhận top stories
 
 ### TODO cho script và scene planning
 
 - [ ] Thiết kế `ScriptDraft` schema
+
 - [ ] Chốt format video 9:16 mặc định
+
 - [ ] Tạo guideline hook 3–5 giây
+
 - [ ] Tạo guideline narrative theo nhịp ngắn, rõ, ít mệnh đề phụ
+
 - [ ] Tạo guideline không phóng đại/không suy diễn
+
 - [ ] Thiết kế `ScenePlan` schema
+
 - [ ] Định nghĩa loại scene: hook card, article screenshot, stock B-roll, quote card, source card, outro
+
 - [ ] Thiết kế text budget cho từng scene
+
 - [ ] Thiết kế subtitle segmentation rules
+
 - [ ] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
+
 - [ ] Tạo template motion và typography cho Shorts
 
 ### TODO cho asset finder
 
 - [ ] Tạo connector Pexels API
+
 - [ ] Tạo connector Unsplash API cho ảnh tĩnh
+
 - [ ] Tạo rule ưu tiên screenshot nguồn trước stock
+
 - [ ] Tạo rule fallback stock khi bài không có visual tốt
+
 - [ ] Lưu license metadata đi kèm từng asset
+
 - [ ] Tạo cache asset để tránh tải lại
+
 - [ ] Viết bộ lọc asset theo orientation dọc
+
 - [ ] Viết bộ lọc asset theo brand safety
+
 - [ ] Tạo style guide cho icon, background, overlay
 
 ### TODO cho voice và audio
 
 - [ ] Thiết kế `VoicePack` schema
+
 - [ ] Tích hợp edge-tts cho MVP
+
 - [ ] Tích hợp một phương án TTS trả phí để A/B test chất lượng
+
 - [ ] Chuẩn hóa speaking rate mặc định
+
 - [ ] Viết từ điển pronunciation cho tên người/công ty/model
+
 - [ ] Sinh SRT ban đầu từ TTS
+
 - [ ] Viết bước align subtitle timing
+
 - [ ] Tạo rule nhạc nền thấp hơn voice
+
 - [ ] Chuẩn hóa loudness sau render
 
 ### TODO cho render
 
 - [ ] Chọn core render engine: Remotion
+
 - [ ] Chọn backend encode: FFmpeg
+
 - [ ] Tạo composition `DailyTechNewsShort`
+
 - [ ] Tạo component subtitle burned-in
+
 - [ ] Tạo component headline/source card
+
 - [ ] Tạo component asset layers và transitions
+
 - [ ] Tạo safe-area rules cho Shorts/TikTok
+
 - [ ] Tạo thumbnail frame selector
+
 - [ ] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
+
 - [ ] Tạo fallback render nếu thiếu asset ở một scene
 
 ### TODO cho QA và publish
 
 - [ ] Thiết kế `QAReport` schema
+
 - [ ] Kiểm tra video duration trong ngưỡng mục tiêu
+
 - [ ] Kiểm tra subtitle overflow
+
 - [ ] Kiểm tra source card hiệu lực
+
 - [ ] Kiểm tra asset missing
+
 - [ ] Kiểm tra black frame / silent segment
+
 - [ ] Kiểm tra loudness
+
 - [ ] Kiểm tra claim nào không có citation
+
 - [ ] Kiểm tra disclosure AI cho từng platform
+
 - [ ] Tạo `PublishPayload` schema
+
 - [ ] Tích hợp YouTube upload flow
+
 - [ ] Tích hợp TikTok flow nếu cần
+
 - [ ] Mặc định publish ở chế độ private/unlisted trong giai đoạn đầu
+
 - [ ] Tạo rollback checklist khi video publish sai
 
 ### TODO cho dữ liệu, logging và observability
 
 - [ ] Khởi tạo SQLite với WAL
+
 - [ ] Tạo FTS index cho articles và clusters
+
 - [ ] Tạo bảng workflow runs
+
 - [ ] Tạo bảng agent tasks
+
 - [ ] Tạo bảng content lineage
+
 - [ ] Tạo bảng asset licenses
+
 - [ ] Tạo retention policy cho raw HTML, screenshots, audio, renders
+
 - [ ] Gắn trace ID cho toàn bộ pipeline
+
 - [ ] Tạo dashboard KPI cơ bản
+
 - [ ] Gắn alert cho render fail, publish fail, thiếu stories, thiếu evidence
 
 ### TODO cho CI/CD và chất lượng
 
 - [ ] Bật unit tests trong CI
+
 - [ ] Bật schema validation tests trong CI
+
 - [ ] Bật golden tests cho scene plan
+
 - [ ] Bật snapshot tests cho vài frame render chuẩn
+
 - [ ] Tạo end-to-end dry-run command
+
 - [ ] Tạo fixture datasets cho regression
+
 - [ ] Viết eval set cho ranking và script
+
 - [ ] Viết mock connectors để test offline
+
 - [ ] Tạo release workflow cho docs, README PDF/DOCX và build artifacts
+
 - [ ] Cấu hình GitHub Actions concurrency để tránh đụng run
+
 - [ ] Nếu render nặng, cấu hình self-hosted runner riêng
 
 ### TODO cho pháp lý, đạo đức và vận hành biên tập
 
 - [ ] Soạn chính sách nguồn được phép sử dụng
+
 - [ ] Soạn chính sách trích dẫn/paraphrase
+
 - [ ] Soạn checklist disclosure AI cho từng nền tảng
+
 - [ ] Soạn checklist review thủ công
+
 - [ ] Soạn danh sách claim nhạy cảm cần nguồn chính thức
+
 - [ ] Soạn chính sách asset license
+
 - [ ] Soạn chính sách xóa dữ liệu và retention
+
 - [ ] Soạn incident playbook khi video sai fact
+
 - [ ] Soạn incident playbook khi asset vi phạm license
+
 - [ ] Soạn quy trình tạm dừng auto publish
 
 ### Câu hỏi còn mở và giới hạn
