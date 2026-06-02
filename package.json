@@ -1,0 +1,16 @@
+{
+  "name": "gen-video-tooling",
+  "private": true,
+  "scripts": {
+    "lint": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1",
+    "lint:typescript": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1 -Group TypeScript",
+    "lint:json": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1 -Group Json",
+    "lint:markdown": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1 -Group Markdown"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "markdownlint-cli2": "^0.22.1",
+    "prettier": "^3.0.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}

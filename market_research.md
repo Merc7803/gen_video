@@ -217,7 +217,7 @@ Cách làm này có hai lợi ích. Thứ nhất, startup giảm được chi ph
 
 ---
 
-### **Thiết kế quy trình human-in-the-loop** 
+### **Thiết kế quy trình human-in-the-loop**
 
 Với chính sách ngày càng chặt của YouTube và các nền tảng nội dung, sản phẩm không nên khuyến khích người dùng tạo và đăng video hoàn toàn tự động mà không kiểm tra.
 

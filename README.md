@@ -540,7 +540,7 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 - [x] Chọn chiến lược versioning cho JSON schemas
 
-- [ ] Tạo rule lint cho JSON, Python/TypeScript, Markdown
+- [x] Tạo rule lint cho JSON, Python/TypeScript, Markdown
 
 - [ ] Tạo pre-commit hooks
 
