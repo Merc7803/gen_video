@@ -524,6 +524,28 @@ Yêu cầu các nguyên tắc tối thiểu:
 - Khi workflow cần secret thật, lưu từng giá trị trong GitHub repository secrets và tham chiếu bằng `${{ secrets.SECRET_NAME }}`. Không ghi secret trực tiếp vào workflow.
 - Dùng API key riêng theo môi trường và thu hồi key ngay nếu phát hiện đã commit nhầm.
 
+### Pre-commit hooks
+
+Cài Python development dependencies và Node lint dependencies trước:
+
+```powershell
+venv\Scripts\python.exe -m pip install -e ".[dev]"
+npm install
+```
+
+Cài hook vào Git repository local:
+
+```powershell
+venv\Scripts\pre-commit.exe install
+```
+
+Hook sẽ chạy lint và quét secrets trước mỗi commit. Có thể chạy thủ công toàn bộ
+hook bằng lệnh:
+
+```powershell
+venv\Scripts\pre-commit.exe run --all-files
+```
+
 ## TODO checklist và các câu hỏi còn mở
 
 ### TODO cho phần nền tảng
@@ -542,7 +564,7 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 - [x] Tạo rule lint cho JSON, Python/TypeScript, Markdown
 
-- [ ] Tạo pre-commit hooks
+- [x] Tạo pre-commit hooks
 
 ### TODO cho ingestion và extraction
 

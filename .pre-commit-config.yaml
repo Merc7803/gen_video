@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: repository-lint
+        name: repository lint
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: check-secrets
+        name: check secrets
+        entry: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-secrets.ps1 -IncludeWorkingTree
+        language: system
+        pass_filenames: false
+        always_run: true
