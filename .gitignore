@@ -26,7 +26,6 @@ dist/
 .env
 .env.*
 !.env.example
-!settings.example.env
 config/sources.yaml
 !config/sources.example.yaml
 

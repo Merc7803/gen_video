@@ -515,6 +515,15 @@ Yêu cầu các nguyên tắc tối thiểu:
 - log quyền truy cập và thao tác publish;
 - xóa artifact trung gian theo retention policy rõ ràng.
 
+### Quản lý secrets cho local và CI
+
+- Sao chép `.env.example` thành `.env` cho môi trường local và chỉ điền secret trong `.env`.
+- Không commit `.env`, `.env.*`, private keys hoặc API keys thật. `.gitignore` loại trừ các file local này.
+- Chạy `.\scripts\check-secrets.ps1 -IncludeWorkingTree` trước khi commit để quét cả file tracked và file local chưa track nhưng không bị ignore.
+- CI chạy `.\scripts\check-secrets.ps1` khi push và pull request để quét toàn bộ file Git đang track.
+- Khi workflow cần secret thật, lưu từng giá trị trong GitHub repository secrets và tham chiếu bằng `${{ secrets.SECRET_NAME }}`. Không ghi secret trực tiếp vào workflow.
+- Dùng API key riêng theo môi trường và thu hồi key ngay nếu phát hiện đã commit nhầm.
+
 ## TODO checklist và các câu hỏi còn mở
 
 ### TODO cho phần nền tảng
@@ -527,7 +536,7 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 - [x] Viết file `.env.example`
 
-- [ ] Thiết lập quản lý secrets cho local và CI
+- [x] Thiết lập quản lý secrets cho local và CI
 
 - [ ] Chọn chiến lược versioning cho JSON schemas
 
