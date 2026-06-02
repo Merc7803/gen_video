@@ -47,7 +47,7 @@ agents/crawling_agent/
 
 ## Data And Configuration
 
-- `.env`: local runtime settings, copied from `settings.example.env`.
+- `.env`: local runtime settings, copied from `.env.example`.
 - `config/sources.yaml`: real source list used by the worker.
 - `config/sources.example.yaml`: source configuration template.
 - `data/crawling_agent.sqlite3`: local SQLite database created by initialization or runtime.
@@ -69,7 +69,7 @@ LOG_LEVEL=INFO
 python -m venv venv
 venv\Scripts\python.exe -m pip install -r requirements.txt
 venv\Scripts\python.exe -m pip install -e .
-Copy-Item settings.example.env .env
+Copy-Item .env.example .env
 Copy-Item config\sources.example.yaml config\sources.yaml
 .\scripts\doctor.ps1
 .\scripts\init-db.ps1

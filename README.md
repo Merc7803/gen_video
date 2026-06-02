@@ -525,7 +525,7 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 - [ ] Thêm quy ước export sang `docs/README.pdf` và `docs/README.docx`
 
-- [ ] Viết file `.env.example`
+- [x] Viết file `.env.example`
 
 - [ ] Thiết lập quản lý secrets cho local và CI
 
