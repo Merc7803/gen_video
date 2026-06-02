@@ -538,7 +538,7 @@ Yêu cầu các nguyên tắc tối thiểu:
 
 - [x] Thiết lập quản lý secrets cho local và CI
 
-- [ ] Chọn chiến lược versioning cho JSON schemas
+- [x] Chọn chiến lược versioning cho JSON schemas
 
 - [ ] Tạo rule lint cho JSON, Python/TypeScript, Markdown
 
