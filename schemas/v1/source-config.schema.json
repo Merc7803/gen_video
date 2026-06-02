@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:source-config",
+  "title": "SourceConfig v1",
+  "description": "Configuration for one RSS source used by the crawling agent.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "description": "Major schema version for this payload."
+    },
+    "source_id": {
+      "type": "string",
+      "description": "Stable kebab-case identifier for the source.",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable source name.",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "url": {
+      "type": "string",
+      "description": "Absolute HTTPS URL for the RSS feed.",
+      "format": "uri",
+      "pattern": "^https://"
+    },
+    "discovery_method": {
+      "const": "rss",
+      "description": "Discovery method supported by SourceConfig v1."
+    },
+    "language": {
+      "type": "string",
+      "description": "Primary language of the feed.",
+      "enum": ["en", "vi"]
+    },
+    "topics": {
+      "type": "array",
+      "description": "Speech and conversational AI topics covered by the source.",
+      "items": {
+        "type": "string",
+        "enum": ["speech_ai", "conversational_ai"]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "tier": {
+      "type": "string",
+      "description": "Trust tier for the source.",
+      "enum": ["official", "trade_press", "community_discovery"]
+    },
+    "evidence_policy": {
+      "type": "string",
+      "description": "How the source may be used when producing claims.",
+      "enum": ["claim_source", "verify_important_claims", "discovery_only"]
+    },
+    "status": {
+      "type": "string",
+      "description": "Operational status for the source.",
+      "enum": ["active", "manual_review", "disabled"]
+    },
+    "notes": {
+      "type": "string",
+      "description": "Optional short operational note.",
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "schema_version",
+    "source_id",
+    "name",
+    "url",
+    "discovery_method",
+    "language",
+    "topics",
+    "tier",
+    "evidence_policy",
+    "status"
+  ],
+  "additionalProperties": false
+}

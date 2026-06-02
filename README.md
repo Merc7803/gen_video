@@ -572,7 +572,8 @@ venv\Scripts\pre-commit.exe run --all-files
   (giới hạn trong Speech AI và Conversational AI):
   [`docs/sources/speech-conversation-ai-sources.md`](docs/sources/speech-conversation-ai-sources.md)
 
-- [ ] Tạo `SourceConfig` schema
+- [x] Tạo `SourceConfig` schema:
+  [`schemas/v1/source-config.schema.json`](schemas/v1/source-config.schema.json)
 
 - [ ] Viết connector RSS bằng `feedparser`
 

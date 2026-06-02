@@ -25,3 +25,8 @@ Envelope dùng chung tại `schemas/v1/schema-envelope.schema.json` quy định
 metadata tối thiểu cho payload version 1. Khi được thêm vào repo, schema nghiệp
 vụ phải mirror yêu cầu này. Envelope là contract mẫu độc lập, không phải base
 schema để kế thừa.
+
+Schema nghiệp vụ hiện có:
+
+- `schemas/v1/source-config.schema.json`: cấu hình cho một nguồn RSS của
+  crawling agent.
