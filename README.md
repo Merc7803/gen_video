@@ -575,7 +575,7 @@ venv\Scripts\pre-commit.exe run --all-files
 - [x] Tạo `SourceConfig` schema:
   [`schemas/v1/source-config.schema.json`](schemas/v1/source-config.schema.json)
 
-- [ ] Viết connector RSS bằng `feedparser`
+- [x] Viết connector RSS bằng `feedparser`
 
 - [ ] Viết connector sitemap/feed discovery
 

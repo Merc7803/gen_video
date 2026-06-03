@@ -4,7 +4,15 @@ import json
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator, FormatChecker
+
 from crawling_agent.domain import Source
+from crawling_agent.ingestion.url_safety import UnsafeUrlError, validate_fetch_url
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+SOURCE_CONFIG_SCHEMA_PATH = PROJECT_ROOT / "schemas" / "v1" / "source-config.schema.json"
+_SOURCE_CONFIG_VALIDATOR: Draft202012Validator | None = None
 
 
 def load_sources(path: str | Path) -> list[Source]:
@@ -32,7 +40,12 @@ def _load_config(path: Path) -> dict[str, Any]:
 
 
 def _source_from_mapping(item: dict[str, Any]) -> Source:
+    if item.get("schema_version") == "1":
+        return _source_from_source_config_v1(item)
+
     source_type = item["type"]
+    if source_type == "rss":
+        raise ValueError("RSS sources must use SourceConfig v1")
     if source_type not in {"rss", "gdelt"}:
         raise ValueError(f"Unsupported source type: {source_type}")
     return Source(
@@ -46,6 +59,55 @@ def _source_from_mapping(item: dict[str, Any]) -> Source:
         language=item.get("language"),
         metadata={k: v for k, v in item.items() if k not in {"id", "name", "type", "enabled", "url", "query", "tags", "language"}},
     )
+
+
+def _source_from_source_config_v1(item: dict[str, Any]) -> Source:
+    _validate_source_config_v1(item)
+    try:
+        validate_fetch_url(str(item["url"]))
+    except UnsafeUrlError as exc:
+        raise ValueError(f"unsafe RSS URL for {item['source_id']}: {exc}") from exc
+
+    status = str(item["status"])
+    metadata = {
+        "schema_version": item["schema_version"],
+        "tier": item["tier"],
+        "evidence_policy": item["evidence_policy"],
+        "status": status,
+    }
+    if "notes" in item:
+        metadata["notes"] = item["notes"]
+
+    return Source(
+        id=str(item["source_id"]),
+        name=str(item["name"]),
+        type="rss",
+        enabled=status == "active",
+        url=str(item["url"]),
+        tags=list(item["topics"]),
+        language=str(item["language"]),
+        metadata=metadata,
+    )
+
+
+def _validate_source_config_v1(item: dict[str, Any]) -> None:
+    validator = _source_config_validator()
+    errors = sorted(validator.iter_errors(item), key=lambda error: list(error.path))
+    if errors:
+        first = errors[0]
+        path = ".".join(str(part) for part in first.path) or "<root>"
+        raise ValueError(f"invalid SourceConfig v1 at {path}: {first.message}")
+
+
+def _source_config_validator() -> Draft202012Validator:
+    global _SOURCE_CONFIG_VALIDATOR
+    if _SOURCE_CONFIG_VALIDATOR is None:
+        schema = json.loads(SOURCE_CONFIG_SCHEMA_PATH.read_text(encoding="utf-8"))
+        _SOURCE_CONFIG_VALIDATOR = Draft202012Validator(
+            schema,
+            format_checker=FormatChecker(),
+        )
+    return _SOURCE_CONFIG_VALIDATOR
 
 
 def _load_simple_sources_yaml(text: str) -> dict[str, Any]:

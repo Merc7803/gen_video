@@ -1,19 +1,147 @@
 sources:
-  - id: techcrunch_ai
-    name: TechCrunch AI
-    type: rss
-    url: https://techcrunch.com/category/artificial-intelligence/feed/
-    enabled: true
-    tags: ["technology", "ai"]
+  - schema_version: "1"
+    source_id: openai-news
+    name: OpenAI News
+    url: https://openai.com/news/rss.xml
+    discovery_method: rss
     language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: official
+    evidence_policy: claim_source
+    status: active
+    notes: Official OpenAI news feed; watch for speech, realtime, and agent updates.
 
-  - id: the_verge_ai
-    name: The Verge AI
-    type: rss
-    url: https://www.theverge.com/rss/ai-artificial-intelligence/index.xml
-    enabled: true
-    tags: ["technology", "ai"]
+  - schema_version: "1"
+    source_id: aws-polly
+    name: AWS Machine Learning Blog - Amazon Polly
+    url: https://aws.amazon.com/blogs/machine-learning/category/artificial-intelligence/amazon-polly/feed/
+    discovery_method: rss
     language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: official
+    evidence_policy: claim_source
+    status: active
+    notes: Official AWS Polly feed for speech synthesis and voice workflow updates.
+
+  - schema_version: "1"
+    source_id: voicebot-ai
+    name: Voicebot.ai
+    url: https://voicebot.ai/feed/
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Trade press focused on voice assistants, speech AI, and conversational products.
+
+  - schema_version: "1"
+    source_id: techcrunch-ai
+    name: TechCrunch AI
+    url: https://techcrunch.com/tag/artificial-intelligence/feed/
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Broad AI feed; keep only speech and conversational AI items downstream.
+
+  - schema_version: "1"
+    source_id: venturebeat-ai
+    name: VentureBeat AI
+    url: https://venturebeat.com/category/ai/feed
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Broad AI industry feed; useful for launches and product announcements.
+
+  - schema_version: "1"
+    source_id: vnexpress-so-hoa
+    name: VnExpress So hoa
+    url: https://vnexpress.net/rss/so-hoa.rss
+    discovery_method: rss
+    language: vi
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Vietnamese technology feed; filter for AI, speech, and chatbot coverage.
+
+  - schema_version: "1"
+    source_id: vietnamnet-cong-nghe
+    name: VietNamNet Cong nghe
+    url: https://vietnamnet.vn/rss/cong-nghe.rss
+    discovery_method: rss
+    language: vi
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Vietnamese technology feed; useful for local product and policy context.
+
+  - schema_version: "1"
+    source_id: tuoi-tre-nhip-song-so
+    name: Tuoi Tre Nhip song so
+    url: https://tuoitre.vn/rss/nhip-song-so.rss
+    discovery_method: rss
+    language: vi
+    topics: ["speech_ai", "conversational_ai"]
+    tier: trade_press
+    evidence_policy: verify_important_claims
+    status: active
+    notes: Vietnamese digital life feed; filter for AI assistant and speech topics.
+
+  - schema_version: "1"
+    source_id: arxiv-cs-cl
+    name: arXiv Computational Linguistics
+    url: https://export.arxiv.org/rss/cs.CL
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: community_discovery
+    evidence_policy: claim_source
+    status: active
+    notes: Research feed for NLP, dialogue, speech-adjacent, and language model papers.
+
+  - schema_version: "1"
+    source_id: hugging-face-blog
+    name: Hugging Face Blog
+    url: https://huggingface.co/blog/feed.xml
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: community_discovery
+    evidence_policy: discovery_only
+    status: active
+    notes: Community and vendor blog feed; treat as discovery unless claims are verified.
+
+  - schema_version: "1"
+    source_id: reddit-local-llama
+    name: Reddit r/LocalLLaMA
+    url: https://www.reddit.com/r/LocalLLaMA/.rss
+    discovery_method: rss
+    language: en
+    topics: ["conversational_ai"]
+    tier: community_discovery
+    evidence_policy: discovery_only
+    status: active
+    notes: Community signal for local models and conversational AI trends.
+
+  - schema_version: "1"
+    source_id: reddit-machine-learning
+    name: Reddit r/MachineLearning
+    url: https://www.reddit.com/r/MachineLearning/.rss
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: community_discovery
+    evidence_policy: discovery_only
+    status: active
+    notes: Community signal for research discussion; verify before production use.
 
   - id: gdelt_ai_tech
     name: GDELT AI Technology
