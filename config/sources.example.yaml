@@ -143,13 +143,24 @@ sources:
     status: active
     notes: Community signal for research discussion; verify before production use.
 
-  - id: gdelt_ai_tech
-    name: GDELT AI Technology
+  - id: gdelt-speech-ai
+    name: GDELT Speech AI
     type: gdelt
-    query: '("artificial intelligence" OR "generative AI" OR "machine learning")'
+    query: '("speech AI" OR "voice AI" OR "audio AI" OR "speech recognition" OR "automatic speech recognition" OR ASR OR "speech to text" OR "speech-to-text" OR transcription OR "text to speech" OR "text-to-speech" OR TTS OR "speech synthesis" OR "voice synthesis" OR "voice cloning" OR "voice model" OR "voice generation" OR "real-time voice" OR "AI voice")'
     enabled: true
     max_records: 10
     retries: 2
     backoff_seconds: 20
-    tags: ["gdelt", "ai", "technology"]
+    tags: ["gdelt", "speech_ai"]
+    language: en
+
+  - id: gdelt-conversational-ai
+    name: GDELT Conversational AI
+    type: gdelt
+    query: '("conversational AI" OR chatbot OR chatbots OR "AI assistant" OR "AI assistants" OR "virtual assistant" OR "voice assistant" OR "AI agent" OR "AI agents" OR "agentic AI" OR "realtime agent" OR "real-time agent" OR "customer service AI" OR "contact center AI" OR "call center AI" OR "dialogue system" OR "dialog system")'
+    enabled: true
+    max_records: 10
+    retries: 2
+    backoff_seconds: 20
+    tags: ["gdelt", "conversational_ai"]
     language: en

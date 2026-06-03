@@ -539,8 +539,7 @@ Cài hook vào Git repository local:
 venv\Scripts\pre-commit.exe install
 ```
 
-Hook sẽ chạy lint và quét secrets trước mỗi commit. Có thể chạy thủ công toàn bộ
-hook bằng lệnh:
+Hook sẽ chạy lint và quét secrets trước mỗi commit. Có thể chạy thủ công toàn bộ hook bằng lệnh:
 
 ```powershell
 venv\Scripts\pre-commit.exe run --all-files
@@ -568,18 +567,15 @@ venv\Scripts\pre-commit.exe run --all-files
 
 ### TODO cho ingestion và extraction
 
-- [x] Lập danh sách nguồn RSS/sitemap chính thức mảng AI/công nghệ
-  (giới hạn trong Speech AI và Conversational AI):
-  [`docs/sources/speech-conversation-ai-sources.md`](docs/sources/speech-conversation-ai-sources.md)
+- [x] Lập danh sách nguồn RSS/sitemap chính thức mảng AI/công nghệ (giới hạn trong Speech AI và Conversational AI): `docs/sources/speech-conversation-ai-sources.md`
 
-- [x] Tạo `SourceConfig` schema:
-  [`schemas/v1/source-config.schema.json`](schemas/v1/source-config.schema.json)
+- [x] Tạo `SourceConfig` schema: `schemas/v1/source-config.schema.json`
 
 - [x] Viết connector RSS bằng `feedparser`
 
 - [x] Viết connector sitemap/feed discovery
 
-- [ ] Tạo connector GDELT query theo chủ đề công nghệ/AI
+- [x] Tạo connector GDELT query theo chủ đề Speech AI và Conversation AI
 
 - [ ] Chuẩn hóa fetch timeout, retry, user-agent, robots awareness
 
