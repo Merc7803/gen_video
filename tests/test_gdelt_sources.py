@@ -31,12 +31,14 @@ class GDELTSourcesTestCase(unittest.TestCase):
         speech_query = sources["gdelt-speech-ai"]["query"].lower()
         conversation_query = sources["gdelt-conversational-ai"]["query"].lower()
 
+        self.assertLessEqual(len(speech_query), 110)
+        self.assertLessEqual(len(conversation_query), 110)
         self.assertIn("speech recognition", speech_query)
         self.assertIn("text-to-speech", speech_query)
         self.assertIn("voice cloning", speech_query)
         self.assertIn("conversational ai", conversation_query)
+        self.assertIn("ai agent", conversation_query)
         self.assertIn("contact center ai", conversation_query)
-        self.assertIn("dialogue system", conversation_query)
 
     def test_example_config_removes_broad_ai_technology_gdelt_source(self) -> None:
         source_ids = {source.get("id") for source in _load_example_sources()}
