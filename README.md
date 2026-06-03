@@ -577,7 +577,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Viết connector RSS bằng `feedparser`
 
-- [ ] Viết connector sitemap/feed discovery
+- [x] Viết connector sitemap/feed discovery
 
 - [ ] Tạo connector GDELT query theo chủ đề công nghệ/AI
 
