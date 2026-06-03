@@ -20,6 +20,7 @@ def _load_dotenv(path: Path) -> None:
 class Settings:
     database_path: Path = Path("data/crawling_agent.sqlite3")
     sources_path: Path = Path("config/sources.yaml")
+    raw_payload_store_path: Path = Path("data/raw-payloads")
     crawl_interval_seconds: int = 1800
     http_timeout_seconds: float = 20.0
     http_user_agent: str = "CrawlingAgent/0.1 (+local)"
@@ -31,6 +32,7 @@ class Settings:
         return cls(
             database_path=Path(os.getenv("DATABASE_PATH", "data/crawling_agent.sqlite3")),
             sources_path=Path(os.getenv("SOURCES_PATH", "config/sources.yaml")),
+            raw_payload_store_path=Path(os.getenv("RAW_PAYLOAD_STORE_PATH", "data/raw-payloads")),
             crawl_interval_seconds=int(os.getenv("CRAWL_INTERVAL_SECONDS", "1800")),
             http_timeout_seconds=float(os.getenv("HTTP_TIMEOUT_SECONDS", "20")),
             http_user_agent=os.getenv("HTTP_USER_AGENT", "CrawlingAgent/0.1 (+local)"),

@@ -9,8 +9,8 @@ from typing import Callable, Iterator
 
 from crawling_agent.config import Settings, load_sources
 from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
-from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, SourceAdapter, SourceFetchError
-from crawling_agent.storage import Repository, connect, initialize_database
+from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
+from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ class CrawlRunner:
             "rss": RSSAdapter(settings.http_timeout_seconds, settings.http_user_agent),
             "gdelt": GDELTAdapter(settings.http_timeout_seconds, settings.http_user_agent),
         }
+        self.object_store = LocalObjectStore(settings.raw_payload_store_path)
 
     def run_once(self) -> CrawlResult:
         self._progress("Initializing database")
@@ -117,8 +118,12 @@ class CrawlRunner:
 
     def _fetch_source(self, repository: Repository, run_id: str, source: Source) -> list[ArticleCandidate]:
         adapter = self.adapters[source.type]
+        context = RawPayloadContext(
+            run_id=run_id,
+            record=lambda **kwargs: self._record_raw_payload(repository, run_id=run_id, **kwargs),
+        )
         with _timer() as elapsed:
-            candidates = adapter.fetch(source)
+            candidates = adapter.fetch(source, context)
         repository.record_step(
             CrawlStep(
                 run_id=run_id,
@@ -142,6 +147,37 @@ class CrawlRunner:
             extra={"candidate_count": len(candidates)},
         )
         return candidates
+
+    def _record_raw_payload(
+        self,
+        repository: Repository,
+        *,
+        run_id: str,
+        source_id: str,
+        payload_type: str,
+        url: str,
+        body: bytes,
+        content_type: str,
+    ) -> None:
+        stored = self.object_store.put(
+            body,
+            source_id=source_id,
+            payload_type=payload_type,
+            run_id=run_id,
+            content_type=content_type,
+            url=url,
+        )
+        repository.insert_raw_payload(
+            run_id=run_id,
+            source_id=source_id,
+            payload_type=payload_type,
+            url=url,
+            object_key=stored.object_key,
+            content_type=stored.content_type,
+            sha256=stored.sha256,
+            byte_size=stored.byte_size,
+            storage_backend=stored.storage_backend,
+        )
 
     def _store_candidates(self, repository: Repository, run_id: str, source: Source, candidates: list[ArticleCandidate]) -> tuple[int, int]:
         inserted = 0

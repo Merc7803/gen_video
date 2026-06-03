@@ -82,6 +82,26 @@ CREATE TABLE IF NOT EXISTS crawl_steps (
 
 CREATE INDEX IF NOT EXISTS idx_crawl_steps_run_id ON crawl_steps(run_id);
 
+CREATE TABLE IF NOT EXISTS raw_payloads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  payload_type TEXT NOT NULL,
+  url TEXT NOT NULL,
+  object_key TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  byte_size INTEGER NOT NULL,
+  storage_backend TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  FOREIGN KEY (run_id) REFERENCES crawl_runs(id),
+  FOREIGN KEY (source_id) REFERENCES sources(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_raw_payloads_run_id ON raw_payloads(run_id);
+CREATE INDEX IF NOT EXISTS idx_raw_payloads_source_id ON raw_payloads(source_id);
+CREATE INDEX IF NOT EXISTS idx_raw_payloads_sha256 ON raw_payloads(sha256);
+
 CREATE TABLE IF NOT EXISTS app_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   timestamp TEXT NOT NULL,

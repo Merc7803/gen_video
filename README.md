@@ -579,7 +579,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Chuẩn hóa fetch timeout, retry, user-agent, robots awareness
 
-- [ ] Lưu raw HTML/feed payload vào object store
+- [x] Lưu raw HTML/feed payload vào object store
 
 - [ ] Tích hợp Trafilatura để extract text chính và metadata
 

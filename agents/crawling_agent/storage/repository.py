@@ -124,6 +124,43 @@ class Repository:
         except sqlite3.IntegrityError:
             return False, None
 
+    def insert_raw_payload(
+        self,
+        *,
+        run_id: str,
+        source_id: str,
+        payload_type: str,
+        url: str,
+        object_key: str,
+        content_type: str,
+        sha256: str,
+        byte_size: int,
+        storage_backend: str,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO raw_payloads (
+              run_id, source_id, payload_type, url, object_key, content_type,
+              sha256, byte_size, storage_backend, fetched_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                run_id,
+                source_id,
+                payload_type,
+                url,
+                object_key,
+                content_type,
+                sha256,
+                byte_size,
+                storage_backend,
+                utc_now().isoformat(),
+            ),
+        )
+        self.connection.commit()
+        return int(cursor.lastrowid)
+
     def log(self, level: str, logger: str, message: str, *, run_id: str | None = None, source_id: str | None = None, step: str | None = None, event: str | None = None, extra: dict[str, Any] | None = None) -> None:
         self.connection.execute(
             """
@@ -217,6 +254,16 @@ class Repository:
             "SELECT * FROM app_logs WHERE run_id = ? ORDER BY id DESC LIMIT ?",
             (run_id, limit),
         ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def list_raw_payloads(self, run_id: str | None = None) -> list[dict[str, Any]]:
+        if run_id is None:
+            rows = self.connection.execute("SELECT * FROM raw_payloads ORDER BY id").fetchall()
+        else:
+            rows = self.connection.execute(
+                "SELECT * FROM raw_payloads WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            ).fetchall()
         return [_row_to_dict(row) for row in rows]
 
 

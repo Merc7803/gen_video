@@ -8,7 +8,7 @@ import feedparser
 
 from crawling_agent.domain import ArticleCandidate, Source, utc_now
 from crawling_agent.extraction import canonicalize_url, content_hash, parse_datetime
-from crawling_agent.ingestion.base import SourceAdapter
+from crawling_agent.ingestion.base import RawPayloadContext, SourceAdapter
 from crawling_agent.ingestion.fetch import FetchPolicy, WebFetcher
 from crawling_agent.ingestion.url_safety import Resolver, default_resolver
 
@@ -40,10 +40,18 @@ class RSSAdapter(SourceAdapter):
             resolver=resolver,
         )
 
-    def fetch(self, source: Source) -> list[ArticleCandidate]:
+    def fetch(self, source: Source, context: RawPayloadContext | None = None) -> list[ArticleCandidate]:
         if not source.url:
             raise ValueError(f"RSS source {source.id} is missing url")
         raw_bytes = self._download(source.url)
+        if context is not None:
+            context.record(
+                source_id=source.id,
+                payload_type="feed",
+                url=source.url,
+                body=raw_bytes,
+                content_type="application/rss+xml",
+            )
         return parse_rss_bytes(raw_bytes, source)
 
     def _download(self, url: str) -> bytes:

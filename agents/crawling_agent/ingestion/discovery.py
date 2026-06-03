@@ -11,6 +11,7 @@ from defusedxml import ElementTree as SafeET
 from defusedxml.common import DefusedXmlException
 
 from crawling_agent.domain import Source, utc_now
+from crawling_agent.ingestion.base import RawPayloadContext
 from crawling_agent.ingestion.fetch import (
     FetchPolicy,
     ResponseTooLargeError,
@@ -104,7 +105,7 @@ class DiscoveryAdapter:
         self.max_sitemaps = max_sitemaps
         self.max_urls_per_sitemap = max_urls_per_sitemap
 
-    def discover(self, source: Source) -> DiscoveryReport:
+    def discover(self, source: Source, context: RawPayloadContext | None = None) -> DiscoveryReport:
         if not source.url:
             raise ValueError(f"source {source.id} is missing url")
 
@@ -125,7 +126,7 @@ class DiscoveryAdapter:
             _append_unique(sitemaps, sitemap_item)
             self._collect_sitemap_urls(sitemap_item.url, sitemaps, article_urls, warnings)
 
-        for feed in self._discover_feed_links(base_url, warnings):
+        for feed in self._discover_feed_links(base_url, warnings, source, context):
             if self._validate_discovered(feed, warnings):
                 _append_unique(feeds, feed)
 
@@ -188,7 +189,13 @@ class DiscoveryAdapter:
             if self._validate_discovered(item, warnings):
                 _append_unique(article_urls, item)
 
-    def _discover_feed_links(self, base_url: str, warnings: list[str]) -> list[DiscoveryItem]:
+    def _discover_feed_links(
+        self,
+        base_url: str,
+        warnings: list[str],
+        source: Source,
+        context: RawPayloadContext | None = None,
+    ) -> list[DiscoveryItem]:
         try:
             response = self._download(base_url)
         except (OSError, ResponseTooLargeError) as exc:
@@ -196,6 +203,14 @@ class DiscoveryAdapter:
             return []
         if response.status >= 400:
             return []
+        if context is not None:
+            context.record(
+                source_id=source.id,
+                payload_type="discovery_html",
+                url=base_url,
+                body=response.body,
+                content_type="text/html",
+            )
         return parse_feed_links_from_html(response.body, base_url=base_url)
 
     def _validate_discovered(self, item: DiscoveryItem, warnings: list[str]) -> bool:
