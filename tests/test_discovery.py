@@ -195,6 +195,36 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(report.sample_article_urls, [])
         self.assertIn("unsafe discovered article URL", report.warnings[0])
 
+    def test_skips_sitemap_disallowed_by_robots_txt(self) -> None:
+        opener = FakeOpener(
+            {
+                "https://example.com/robots.txt": FakeResponse(
+                    200,
+                    b"""
+                    User-agent: *
+                    Disallow: /sitemap.xml
+                    """,
+                ),
+                "https://example.com/sitemap.xml": FakeResponse(
+                    200,
+                    b"""<?xml version="1.0"?>
+                    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+                      <url><loc>https://example.com/news/one</loc></url>
+                    </urlset>""",
+                ),
+                "https://example.com/": FakeResponse(200, b"<html><head></head></html>"),
+            }
+        )
+        adapter = DiscoveryAdapter(opener=opener, resolver=public_resolver)
+        source = Source(id="example", name="Example", type="rss", url="https://example.com/feed.xml")
+
+        report = adapter.discover(source)
+
+        self.assertEqual(report.sitemaps, [])
+        self.assertEqual(report.sample_article_urls, [])
+        self.assertIn("robots.txt disallows fetch", report.warnings[0])
+        self.assertNotIn("https://example.com/sitemap.xml", opener.requested_urls)
+
     def test_malformed_sitemap_is_reported_as_warning_without_failing_discovery(self) -> None:
         opener = FakeOpener(
             {

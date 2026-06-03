@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import html
-import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any
 
@@ -11,7 +9,8 @@ import feedparser
 from crawling_agent.domain import ArticleCandidate, Source, utc_now
 from crawling_agent.extraction import canonicalize_url, content_hash, parse_datetime
 from crawling_agent.ingestion.base import SourceAdapter
-from crawling_agent.ingestion.url_safety import Resolver, default_resolver, validate_fetch_url
+from crawling_agent.ingestion.fetch import FetchPolicy, WebFetcher
+from crawling_agent.ingestion.url_safety import Resolver, default_resolver
 
 
 class RSSAdapter(SourceAdapter):
@@ -22,12 +21,24 @@ class RSSAdapter(SourceAdapter):
         opener: Any | None = None,
         resolver: Resolver = default_resolver,
         max_redirects: int = 5,
+        retries: int = 0,
+        backoff_seconds: float = 0,
+        max_response_bytes: int = 2_000_000,
+        respect_robots: bool = True,
     ) -> None:
-        self.timeout_seconds = timeout_seconds
-        self.user_agent = user_agent
-        self.opener = opener or urllib.request.build_opener(_NoRedirectHandler)
-        self.resolver = resolver
-        self.max_redirects = max_redirects
+        self.fetcher = WebFetcher(
+            policy=FetchPolicy(
+                timeout_seconds=timeout_seconds,
+                user_agent=user_agent,
+                retries=retries,
+                backoff_seconds=backoff_seconds,
+                max_redirects=max_redirects,
+                max_response_bytes=max_response_bytes,
+                respect_robots=respect_robots,
+            ),
+            opener=opener,
+            resolver=resolver,
+        )
 
     def fetch(self, source: Source) -> list[ArticleCandidate]:
         if not source.url:
@@ -36,23 +47,7 @@ class RSSAdapter(SourceAdapter):
         return parse_rss_bytes(raw_bytes, source)
 
     def _download(self, url: str) -> bytes:
-        current_url = url
-        for _ in range(self.max_redirects + 1):
-            validate_fetch_url(current_url, resolver=self.resolver)
-            request = urllib.request.Request(current_url, headers={"User-Agent": self.user_agent})
-            with self.opener.open(request, timeout=self.timeout_seconds) as response:
-                status = getattr(response, "status", None)
-                if status is None:
-                    status = response.getcode()
-                if 300 <= status < 400:
-                    location = response.getheader("Location")
-                    if not location:
-                        raise ValueError(f"RSS redirect missing Location header: {current_url}")
-                    current_url = urllib.parse.urljoin(current_url, location)
-                    continue
-                return response.read()
-
-        raise ValueError(f"RSS redirect limit exceeded for {url}")
+        return self.fetcher.fetch(url).body
 
 
 def parse_rss_bytes(raw_bytes: bytes, source: Source) -> list[ArticleCandidate]:
@@ -102,16 +97,6 @@ def _entry_value(entry: Any, name: str, default: Any = None) -> Any:
     if isinstance(entry, dict):
         return entry.get(name, default)
     return getattr(entry, name, default)
-
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
-        return None
-
-    def http_error_301(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
-        return urllib.response.addinfourl(fp, headers, req.full_url, code)
-
-    http_error_302 = http_error_303 = http_error_307 = http_error_308 = http_error_301
 
 
 def _parse_rss_xml(raw_bytes: bytes, source: Source) -> list[ArticleCandidate]:

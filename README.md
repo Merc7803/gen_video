@@ -577,7 +577,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Tạo connector GDELT query theo chủ đề Speech AI và Conversation AI
 
-- [ ] Chuẩn hóa fetch timeout, retry, user-agent, robots awareness
+- [x] Chuẩn hóa fetch timeout, retry, user-agent, robots awareness
 
 - [ ] Lưu raw HTML/feed payload vào object store
 

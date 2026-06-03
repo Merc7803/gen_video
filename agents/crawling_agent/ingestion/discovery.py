@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -12,7 +11,14 @@ from defusedxml import ElementTree as SafeET
 from defusedxml.common import DefusedXmlException
 
 from crawling_agent.domain import Source, utc_now
-from crawling_agent.ingestion.url_safety import Resolver, UnsafeUrlError, default_resolver, validate_fetch_url
+from crawling_agent.ingestion.fetch import (
+    FetchPolicy,
+    ResponseTooLargeError,
+    RobotsDisallowedError,
+    WebFetchResponse,
+    WebFetcher,
+)
+from crawling_agent.ingestion.url_safety import Resolver, UnsafeUrlError, default_resolver
 
 
 DiscoveryKind = Literal["feed", "sitemap", "article_url"]
@@ -82,14 +88,21 @@ class DiscoveryAdapter:
         max_urls_per_sitemap: int = 100,
         max_response_bytes: int = 2_000_000,
     ) -> None:
-        self.timeout_seconds = timeout_seconds
-        self.user_agent = user_agent
-        self.opener = opener or urllib.request.build_opener(_NoRedirectHandler)
-        self.resolver = resolver
-        self.max_redirects = max_redirects
+        self.fetcher = WebFetcher(
+            policy=FetchPolicy(
+                timeout_seconds=timeout_seconds,
+                user_agent=user_agent,
+                retries=0,
+                backoff_seconds=0,
+                max_redirects=max_redirects,
+                max_response_bytes=max_response_bytes,
+                respect_robots=True,
+            ),
+            opener=opener,
+            resolver=resolver,
+        )
         self.max_sitemaps = max_sitemaps
         self.max_urls_per_sitemap = max_urls_per_sitemap
-        self.max_response_bytes = max_response_bytes
 
     def discover(self, source: Source) -> DiscoveryReport:
         if not source.url:
@@ -187,42 +200,17 @@ class DiscoveryAdapter:
 
     def _validate_discovered(self, item: DiscoveryItem, warnings: list[str]) -> bool:
         try:
-            validate_fetch_url(item.url, resolver=self.resolver)
-        except UnsafeUrlError as exc:
+            self.fetcher.validate_url(item.url)
+        except (UnsafeUrlError, RobotsDisallowedError, ResponseTooLargeError) as exc:
             warnings.append(f"unsafe discovered {_display_kind(item.kind)}: {item.url}: {exc}")
+            return False
+        except OSError as exc:
+            warnings.append(f"unable to validate discovered {_display_kind(item.kind)}: {item.url}: {exc}")
             return False
         return True
 
-    def _download(self, url: str) -> _DownloadResponse:
-        current_url = url
-        for _ in range(self.max_redirects + 1):
-            validate_fetch_url(current_url, resolver=self.resolver)
-            request = urllib.request.Request(current_url, headers={"User-Agent": self.user_agent})
-            with self.opener.open(request, timeout=self.timeout_seconds) as response:
-                status = getattr(response, "status", None)
-                if status is None:
-                    status = response.getcode()
-                if 300 <= status < 400:
-                    location = response.getheader("Location")
-                    if not location:
-                        raise ValueError(f"discovery redirect missing Location header: {current_url}")
-                    current_url = urllib.parse.urljoin(current_url, location)
-                    continue
-                return _DownloadResponse(
-                    status=status,
-                    body=_read_limited(response, self.max_response_bytes),
-                )
-        raise ValueError(f"discovery redirect limit exceeded for {url}")
-
-
-class ResponseTooLargeError(OSError):
-    """Raised when a discovery response exceeds the configured byte limit."""
-
-
-@dataclass(frozen=True)
-class _DownloadResponse:
-    status: int
-    body: bytes
+    def _download(self, url: str) -> WebFetchResponse:
+        return self.fetcher.fetch(url)
 
 
 def parse_robots_sitemaps(text: str) -> list[str]:
@@ -310,16 +298,6 @@ class _FeedLinkParser(HTMLParser):
         _append_unique(self.feeds, DiscoveryItem("feed", url, self.base_url, metadata={"kind": kind}))
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
-        return None
-
-    def http_error_301(self, req: Any, fp: Any, code: int, msg: str, headers: Any) -> Any:
-        return urllib.response.addinfourl(fp, headers, req.full_url, code)
-
-    http_error_302 = http_error_303 = http_error_307 = http_error_308 = http_error_301
-
-
 def _origin_url(url: str) -> str:
     parsed = urllib.parse.urlsplit(url)
     if not parsed.scheme or not parsed.netloc:
@@ -355,18 +333,3 @@ def _display_kind(kind: DiscoveryKind) -> str:
     if kind == "article_url":
         return "article URL"
     return kind
-
-
-def _read_limited(response: Any, max_bytes: int) -> bytes:
-    chunks: list[bytes] = []
-    total = 0
-    chunk_size = min(64 * 1024, max_bytes + 1)
-    while True:
-        chunk = response.read(chunk_size)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > max_bytes:
-            raise ResponseTooLargeError(f"response exceeds max_response_bytes={max_bytes}")
-        chunks.append(chunk)
-    return b"".join(chunks)

@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from crawling_agent.domain import Source
+from crawling_agent.ingestion.fetch import RobotsDisallowedError
 from crawling_agent.ingestion.gdelt import parse_gdelt_payload
 from crawling_agent.ingestion.rss import RSSAdapter, parse_rss_bytes
 from crawling_agent.ingestion.url_safety import UnsafeUrlError
@@ -20,8 +21,14 @@ class FakeResponse:
     def __exit__(self, exc_type, exc, traceback):
         return False
 
-    def read(self):
-        return self._body
+    def read(self, size=None):
+        if size is None or size < 0:
+            chunk = self._body
+            self._body = b""
+            return chunk
+        chunk = self._body[:size]
+        self._body = self._body[size:]
+        return chunk
 
     def getheader(self, name, default=None):
         return self._headers.get(name, default)
@@ -65,11 +72,13 @@ class AdapterTests(unittest.TestCase):
     def test_rss_adapter_validates_each_redirect_before_following(self):
         opener = FakeOpener(
             [
+                FakeResponse("https://example.com/robots.txt", 404),
                 FakeResponse(
                     "https://example.com/feed.xml",
                     302,
                     headers={"Location": "https://feeds.example.com/rss.xml"},
                 ),
+                FakeResponse("https://feeds.example.com/robots.txt", 404),
                 FakeResponse(
                     "https://feeds.example.com/rss.xml",
                     200,
@@ -97,12 +106,18 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(
             opener.requested_urls,
-            ["https://example.com/feed.xml", "https://feeds.example.com/rss.xml"],
+            [
+                "https://example.com/robots.txt",
+                "https://example.com/feed.xml",
+                "https://feeds.example.com/robots.txt",
+                "https://feeds.example.com/rss.xml",
+            ],
         )
 
     def test_rss_adapter_rejects_redirect_to_unsafe_url(self):
         opener = FakeOpener(
             [
+                FakeResponse("https://example.com/robots.txt", 404),
                 FakeResponse(
                     "https://example.com/feed.xml",
                     302,
@@ -123,6 +138,36 @@ class AdapterTests(unittest.TestCase):
 
         with self.assertRaises(UnsafeUrlError):
             adapter.fetch(source)
+
+    def test_rss_adapter_rejects_urls_disallowed_by_robots_txt(self):
+        opener = FakeOpener(
+            [
+                FakeResponse(
+                    "https://example.com/robots.txt",
+                    200,
+                    b"""
+                    User-agent: *
+                    Disallow: /feed.xml
+                    """,
+                ),
+                FakeResponse("https://example.com/feed.xml", 200, b"should not be fetched"),
+            ]
+        )
+        adapter = RSSAdapter(
+            opener=opener,
+            resolver=lambda host, port: [(None, None, None, "", ("93.184.216.34", port))],
+        )
+        source = Source(
+            id="openai-news",
+            name="OpenAI News",
+            type="rss",
+            url="https://example.com/feed.xml",
+        )
+
+        with self.assertRaises(RobotsDisallowedError):
+            adapter.fetch(source)
+
+        self.assertEqual(opener.requested_urls, ["https://example.com/robots.txt"])
 
     def test_feedparser_bozo_metadata_is_preserved_when_entries_exist(self):
         class ParsedFeed:
