@@ -667,7 +667,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Thiết kế `VoicePack` schema
 
-- [ ] Tích hợp edge-tts cho MVP
+- [x] Tích hợp edge-tts cho MVP
 
 - [ ] Tích hợp một phương án TTS trả phí để A/B test chất lượng
 
@@ -844,9 +844,15 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
 4. **Voice và subtitle**
 
-   - [ ] Tích hợp edge-tts cho MVP
+   - [x] Tích hợp edge-tts cho MVP
 
    - [ ] Sinh SRT ban đầu từ TTS
+
+   Chạy thử voice MVP:
+
+   ```powershell
+   venv\Scripts\python.exe -m pipelines.voice.edge_tts --text "Xin chào, đây là bản tin AI hôm nay." --output data\voice-renders\demo.mp3
+   ```
 
 5. **Render**
 
