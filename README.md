@@ -581,7 +581,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Lưu raw HTML/feed payload vào object store
 
-- [ ] Tích hợp Trafilatura để extract text chính và metadata
+- [x] Tích hợp Trafilatura để extract text chính và metadata
 
 - [ ] Tích hợp Playwright để chụp screenshot bài báo khi cần
 
@@ -813,3 +813,57 @@ venv\Scripts\pre-commit.exe run --all-files
 - có cần tiếng Anh/đa ngôn ngữ ở giai đoạn đầu hay không.
 
 Nếu phải chốt ngay cho một phiên bản đầu tiên có xác suất thành công cao, lựa chọn tốt nhất là: **typed multi-agent, SQLite WAL + FTS5, Feedparser + Trafilatura + Playwright, Remotion + FFmpeg, Pexels/Unsplash, edge-tts để thử nhanh và ElevenLabs/Google Cloud TTS khi lên production, có human review trước publish**. Đây là cấu hình giữ được sự cân bằng tốt nhất giữa chi phí, độ kiểm soát, độ tin cậy và khả năng tạo video gần với style Shorts công nghệ/AI.
+
+## MVP tối thiểu
+
+Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**, gồm 3 tin Speech AI / Conversational AI, có voice, subtitle, source card và file MP4 local.
+
+### TODO tối thiểu
+
+1. **Extraction**
+
+   - [x] Tích hợp Trafilatura để extract text chính và metadata
+
+2. **Story selection**
+
+   - [ ] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
+
+   - [ ] Ép mọi claim phải có `citations[]`
+
+3. **Script và scene**
+
+   - [ ] Thiết kế `ScriptDraft` schema
+
+   - [ ] Thiết kế `ScenePlan` schema
+
+   - [ ] Chốt format video 9:16 mặc định
+
+   - [ ] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
+
+4. **Voice và subtitle**
+
+   - [ ] Tích hợp edge-tts cho MVP
+
+   - [ ] Sinh SRT ban đầu từ TTS
+
+5. **Render**
+
+   - [ ] Chọn core render engine: Remotion
+
+   - [ ] Chọn backend encode: FFmpeg
+
+   - [ ] Tạo composition `DailyTechNewsShort`
+
+   - [ ] Tạo component subtitle burned-in
+
+   - [ ] Tạo component headline/source card
+
+   - [ ] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
+
+6. **Demo command**
+
+   - [ ] Kiểm tra video duration trong ngưỡng mục tiêu
+
+   - [ ] Kiểm tra claim nào không có citation
+
+   - [ ] Tạo end-to-end dry-run command

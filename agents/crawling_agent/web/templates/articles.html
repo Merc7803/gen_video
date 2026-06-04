@@ -14,6 +14,7 @@
       <th>Source</th>
       <th>Published</th>
       <th>Language</th>
+      <th>Action</th>
     </tr>
   </thead>
   <tbody>
@@ -23,9 +24,10 @@
       <td>{{ article.source_name or article.source_id }}</td>
       <td>{{ article.published_at or article.discovered_at }}</td>
       <td>{{ article.language or "" }}</td>
+      <td><a class="action-link" href="/articles/{{ article.id }}">View</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="4">No articles yet. Start the worker or trigger a crawl through the API.</td></tr>
+    <tr><td colspan="5">No articles yet. Start the worker or trigger a crawl through the API.</td></tr>
     {% endfor %}
   </tbody>
 </table>

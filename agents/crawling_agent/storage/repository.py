@@ -216,6 +216,55 @@ class Repository:
         ).fetchall()
         return [_row_to_dict(row) for row in rows]
 
+    def list_articles_pending_extraction(self, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            """
+            SELECT a.*, s.name AS source_name
+            FROM articles a
+            LEFT JOIN sources s ON s.id = a.source_id
+            WHERE a.content_text IS NULL OR TRIM(a.content_text) = ''
+            ORDER BY COALESCE(a.published_at, a.discovered_at) DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [_row_to_dict(row) for row in rows]
+
+    def update_article_extraction(
+        self,
+        article_id: int,
+        *,
+        content_text: str,
+        summary: str | None,
+        language: str | None,
+        raw_metadata: dict[str, Any],
+    ) -> None:
+        self.connection.execute(
+            """
+            UPDATE articles
+            SET content_text = ?, summary = ?, language = ?, raw_metadata_json = ?
+            WHERE id = ?
+            """,
+            (content_text, summary, language, json.dumps(raw_metadata), article_id),
+        )
+        self.connection.commit()
+
+    def merge_article_raw_metadata(self, article_id: int, metadata: dict[str, Any]) -> None:
+        article = self.get_article(article_id)
+        if article is None:
+            return
+        raw_metadata = dict(article.get("raw_metadata") or {})
+        raw_metadata.update(metadata)
+        self.connection.execute(
+            """
+            UPDATE articles
+            SET raw_metadata_json = ?
+            WHERE id = ?
+            """,
+            (json.dumps(raw_metadata), article_id),
+        )
+        self.connection.commit()
+
     def get_article(self, article_id: int) -> dict[str, Any] | None:
         row = self.connection.execute(
             """

@@ -25,6 +25,10 @@ nav a {
   font-weight: 600;
 }
 
+a {
+  color: #315c9c;
+}
+
 main {
   max-width: 1180px;
   margin: 0 auto;
@@ -75,6 +79,16 @@ th {
   background: #e8eef7;
   font-size: 12px;
   font-weight: 700;
+}
+
+.action-link {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #244f87;
+  color: white;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .detail {
