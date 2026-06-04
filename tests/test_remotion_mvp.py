@@ -112,6 +112,39 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("subtitleCues:", default_scenes_source)
         self.assertIn("- [x] Tạo component subtitle burned-in", readme)
 
+    def test_daily_tech_news_short_uses_headline_and_source_card_components(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+
+        headline_component = render_root / "HeadlineBlock.tsx"
+        source_card_component = render_root / "SourceCard.tsx"
+        self.assertTrue(headline_component.is_file())
+        self.assertTrue(source_card_component.is_file())
+
+        headline_source = headline_component.read_text(encoding="utf-8")
+        source_card_source = source_card_component.read_text(encoding="utf-8")
+        composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(encoding="utf-8")
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("type HeadlineBlockProps", headline_source)
+        self.assertIn("headline", headline_source)
+        self.assertIn("body", headline_source)
+        self.assertIn("type SourceCardProps", source_card_source)
+        self.assertIn("sourceCard.label", source_card_source)
+        self.assertIn("<HeadlineBlock", composition_source)
+        self.assertIn("<SourceCard", composition_source)
+        self.assertNotIn("scene.sourceCard ?", composition_source)
+        self.assertIn("- [x] Tạo component headline/source card", readme)
+
+    def test_source_card_is_not_nested_inside_transformed_headline_block(self) -> None:
+        composition_source = (
+            PROJECT_ROOT / "render" / "remotion" / "DailyTechNewsShort.tsx"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn(
+            "</div>\n      <SourceCard sourceCard={scene.sourceCard} />",
+            composition_source,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

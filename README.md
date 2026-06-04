@@ -693,7 +693,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Tạo component subtitle burned-in
 
-- [ ] Tạo component headline/source card
+- [x] Tạo component headline/source card
 
 - [ ] Tạo component asset layers và transitions
 
@@ -867,7 +867,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Tạo component subtitle burned-in
 
-   - [ ] Tạo component headline/source card
+   - [x] Tạo component headline/source card
 
    - [ ] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
 

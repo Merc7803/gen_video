@@ -1,5 +1,7 @@
 import {AbsoluteFill, Sequence, interpolate, useCurrentFrame} from "remotion";
 import {BurnedInSubtitle} from "./BurnedInSubtitle";
+import {HeadlineBlock} from "./HeadlineBlock";
+import {SourceCard} from "./SourceCard";
 import type {DailyTechNewsScene, DailyTechNewsShortProps} from "./types";
 
 type SceneCardProps = {
@@ -34,53 +36,9 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
           transform: `translateY(${translateY}px)`,
         }}
       >
-        <div
-          style={{
-            color: "#7dd3fc",
-            fontSize: 42,
-            fontWeight: 700,
-            letterSpacing: 4,
-            marginBottom: 32,
-            textTransform: "uppercase",
-          }}
-        >
-          {title}
-        </div>
-        <h1
-          style={{
-            fontSize: 96,
-            lineHeight: 1,
-            margin: "0 0 40px",
-          }}
-        >
-          {scene.headline}
-        </h1>
-        <p
-          style={{
-            fontSize: 48,
-            lineHeight: 1.25,
-            margin: 0,
-          }}
-        >
-          {scene.body}
-        </p>
-        {scene.sourceCard ? (
-          <div
-            style={{
-              border: "2px solid rgba(255,255,255,0.35)",
-              borderRadius: 24,
-              bottom: 96,
-              fontSize: 28,
-              left: 96,
-              padding: "20px 24px",
-              position: "absolute",
-              right: 96,
-            }}
-          >
-            {scene.sourceCard.label}
-          </div>
-        ) : null}
+        <HeadlineBlock body={scene.body} headline={scene.headline} title={title} />
       </div>
+      <SourceCard sourceCard={scene.sourceCard} />
     </AbsoluteFill>
   );
 };
