@@ -21,5 +21,6 @@ export type DailyTechNewsScene = {
 export type DailyTechNewsShortProps = {
   title: string;
   scenes: DailyTechNewsScene[];
+  audioSrc?: string;
   subtitleCues?: SubtitleCue[];
 };

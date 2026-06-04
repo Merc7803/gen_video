@@ -1,16 +1,20 @@
 import {Composition} from "remotion";
 import {DailyTechNewsShort} from "./DailyTechNewsShort";
 import {
-  DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES,
-  DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS,
-} from "./defaultScenes";
+  getDailyTechNewsShortDurationInFrames,
+  loadScenePlanProps,
+} from "./scenePlanProps";
+
+const scenePlanProps = loadScenePlanProps();
+const scenePlanDurationInFrames =
+  getDailyTechNewsShortDurationInFrames(scenePlanProps);
 
 export const RemotionRoot = () => {
   return (
     <Composition
       component={DailyTechNewsShort}
-      defaultProps={DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS}
-      durationInFrames={DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES}
+      defaultProps={scenePlanProps}
+      durationInFrames={scenePlanDurationInFrames}
       fps={30}
       height={1920}
       id="DailyTechNewsShort"

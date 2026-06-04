@@ -1,4 +1,4 @@
-import {copyFileSync, mkdirSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 
@@ -10,6 +10,9 @@ const HEIGHT = 1920;
 const DURATION_IN_FRAMES = 1800;
 const DEFAULT_OUT_DIR = "data/renders/daily-tech-news-short";
 const DEFAULT_SRT_PATH = "data/voice-renders/demo.srt";
+const DEFAULT_SCENE_PLAN_PATH = "data/scene-plans/latest.json";
+const DEFAULT_AUDIO_PATH = "data/voice-renders/latest.mp3";
+const PUBLIC_AUDIO_PATH = "public/mvp/latest.mp3";
 const DEFAULT_THUMBNAIL_FRAME = 90;
 const REMOTION_CLI_PATH = path.resolve("node_modules/@remotion/cli/remotion-cli.js");
 
@@ -17,6 +20,8 @@ const parseArgs = (argv) => {
   const options = {
     dryRun: false,
     outDir: DEFAULT_OUT_DIR,
+    audioPath: DEFAULT_AUDIO_PATH,
+    scenePlanPath: DEFAULT_SCENE_PLAN_PATH,
     srtPath: DEFAULT_SRT_PATH,
     thumbnailFrame: DEFAULT_THUMBNAIL_FRAME,
   };
@@ -26,8 +31,14 @@ const parseArgs = (argv) => {
 
     if (arg === "--dry-run") {
       options.dryRun = true;
+    } else if (arg === "--audio") {
+      options.audioPath = argv[index + 1];
+      index += 1;
     } else if (arg === "--out-dir") {
       options.outDir = argv[index + 1];
+      index += 1;
+    } else if (arg === "--scene-plan") {
+      options.scenePlanPath = argv[index + 1];
       index += 1;
     } else if (arg === "--srt") {
       options.srtPath = argv[index + 1];
@@ -40,7 +51,13 @@ const parseArgs = (argv) => {
     }
   }
 
-  if (!options.outDir || !options.srtPath || !Number.isFinite(options.thumbnailFrame)) {
+  if (
+    !options.outDir ||
+    !options.audioPath ||
+    !options.scenePlanPath ||
+    !options.srtPath ||
+    !Number.isFinite(options.thumbnailFrame)
+  ) {
     throw new Error("Invalid export options");
   }
 
@@ -76,8 +93,24 @@ const main = () => {
   const subtitlesPath = path.join(outDir, "subtitles.srt");
   const thumbnailPath = path.join(outDir, "thumbnail.png");
   const metadataPath = path.join(outDir, "metadata.json");
+  const audioPath = path.resolve(options.audioPath);
+  const publicAudioPath = path.resolve(PUBLIC_AUDIO_PATH);
+  const scenePlanPath = path.resolve(options.scenePlanPath);
+
+  if (!existsSync(audioPath)) {
+    throw new Error(`MVP voice audio not found: ${options.audioPath}`);
+  }
+
+  if (!existsSync(scenePlanPath)) {
+    throw new Error(`ScenePlan file not found: ${options.scenePlanPath}`);
+  }
 
   mkdirSync(outDir, {recursive: true});
+  mkdirSync(path.dirname(publicAudioPath), {recursive: true});
+
+  if (!options.dryRun) {
+    copyFileSync(audioPath, publicAudioPath);
+  }
 
   runCommand(
     [
@@ -86,6 +119,8 @@ const main = () => {
       COMPOSITION_ID,
       mp4Path,
       "--codec=h264",
+      "--props",
+      scenePlanPath,
     ],
     options.dryRun,
   );
@@ -96,6 +131,8 @@ const main = () => {
       COMPOSITION_ID,
       thumbnailPath,
       `--frame=${options.thumbnailFrame}`,
+      "--props",
+      scenePlanPath,
     ],
     options.dryRun,
   );
@@ -120,6 +157,8 @@ const main = () => {
       thumbnail: toRelativePath(thumbnailPath),
       metadata: toRelativePath(metadataPath),
     },
+    sourceAudio: options.audioPath.replaceAll("\\", "/"),
+    sourceScenePlan: options.scenePlanPath.replaceAll("\\", "/"),
     sourceSrt: options.srtPath.replaceAll("\\", "/"),
   };
 

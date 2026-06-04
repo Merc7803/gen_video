@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator, FormatChecker
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_PATH = PROJECT_ROOT / "schemas" / "v1" / "script-draft.schema.json"
+
+
+class ScriptDraftGeneratorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        cls.validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    def assert_valid_script_draft(self, payload: dict[str, Any]) -> None:
+        errors = list(self.validator.iter_errors(payload))
+        self.assertEqual([], errors)
+
+    def test_generates_script_draft_from_ranked_stories_with_citations(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertEqual(
+            "node scripts/generate-script-draft.mjs",
+            package_json["scripts"]["mvp:generate-script"],
+        )
+        self.assertTrue(generator_script.is_file())
+        self.assertIn(
+            '- [x] Tạo generator `ScriptDraft` từ `data/ranked-stories/latest.json`',
+            readme,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 5,
+                                "title": "Travelers deploys AI-powered claims countrywide with OpenAI",
+                                "url": " https://openai.com/index/ travelers ",
+                                "source_id": "openai-news",
+                                "scores": {"relevance": 0.94},
+                                "reasons": ["matches speech/conversational AI keywords"],
+                            },
+                            {
+                                "article_id": 1194,
+                                "title": "Adding MCP Tools to Reachy Mini",
+                                "url": "https://huggingface.co/blog/adding-mcp-tools-to-reachy-mini",
+                                "source_id": "hugging-face-blog",
+                                "scores": {"relevance": 0.94},
+                                "reasons": ["matches speech/conversational AI keywords"],
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual("1", payload["schema_version"])
+        self.assertEqual("vi", payload["language"])
+        self.assertEqual(60, payload["target_duration_sec"])
+        self.assertEqual(2, len(payload["sections"]))
+        self.assertIn("Tin thứ 1", payload["sections"][0]["narration"])
+        self.assertIn("Tin thứ 2", payload["sections"][1]["narration"])
+        self.assertEqual(
+            "https://openai.com/index/travelers",
+            payload["sections"][0]["citations"][0]["url"],
+        )
+        self.assertEqual(
+            [
+                "https://openai.com/index/travelers",
+                "https://huggingface.co/blog/adding-mcp-tools-to-reachy-mini",
+            ],
+            payload["source_links"],
+        )
+
+    def test_generator_fails_when_no_ranked_story_has_a_valid_citation(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 1,
+                                "title": "Broken source",
+                                "url": "not a url",
+                                "source_id": "broken-source",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("No valid ranked stories", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

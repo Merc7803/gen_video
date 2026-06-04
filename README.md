@@ -871,7 +871,19 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
 
-6. **Demo command**
+6. **Dữ liệu thật cho MVP**
+
+   - [x] Tạo generator `ScriptDraft` từ `data/ranked-stories/latest.json`
+
+   - [x] Tạo generator `ScenePlan` từ `data/script-drafts/latest.json`
+
+   - [x] Tạo voice/SRT từ nội dung `ScriptDraft` thật thay vì text demo cố định
+
+   - [x] Cho render đọc `ScenePlan` thật thay vì default scene mẫu
+
+   - [x] Lưu artifact dữ liệu thật vào `data/script-drafts/latest.json` và `data/scene-plans/latest.json`
+
+7. **Demo command**
 
    - [x] Kiểm tra video duration trong ngưỡng mục tiêu
 

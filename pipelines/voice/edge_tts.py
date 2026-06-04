@@ -52,7 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Generate MVP voice audio with edge-tts.",
     )
-    parser.add_argument("--text", required=True, help="Narration text to synthesize.")
+    text_source = parser.add_mutually_exclusive_group(required=True)
+    text_source.add_argument("--text", help="Narration text to synthesize.")
+    text_source.add_argument(
+        "--text-file",
+        type=Path,
+        help="UTF-8 narration text file to synthesize.",
+    )
     parser.add_argument(
         "--output",
         required=True,
@@ -75,9 +81,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    text = (
+        args.text_file.read_text(encoding="utf-8-sig")
+        if args.text_file is not None
+        else args.text
+    )
     asyncio.run(
         synthesize_speech(
-            args.text,
+            text,
             args.output,
             voice=args.voice,
             srt_output_path=args.srt_output,

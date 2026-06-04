@@ -1,7 +1,18 @@
-import {AbsoluteFill, Sequence, interpolate, useCurrentFrame} from "remotion";
+import {
+  AbsoluteFill,
+  Audio,
+  Sequence,
+  interpolate,
+  staticFile,
+  useCurrentFrame,
+} from "remotion";
 import {BurnedInSubtitle} from "./BurnedInSubtitle";
 import {HeadlineBlock} from "./HeadlineBlock";
 import {SourceCard} from "./SourceCard";
+import {
+  normalizeDailyTechNewsShortProps,
+  type ScenePlan,
+} from "./scenePlanProps";
 import type {DailyTechNewsScene, DailyTechNewsShortProps} from "./types";
 
 type SceneCardProps = {
@@ -43,24 +54,24 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
   );
 };
 
-export const DailyTechNewsShort = ({
-  title,
-  scenes,
-  subtitleCues,
-}: DailyTechNewsShortProps) => {
+export const DailyTechNewsShort = (
+  rawProps: DailyTechNewsShortProps | ScenePlan,
+) => {
+  const props = normalizeDailyTechNewsShortProps(rawProps);
   return (
     <AbsoluteFill style={{backgroundColor: "#08111f"}}>
-      {scenes.map((scene) => (
+      {props.audioSrc ? <Audio src={staticFile(props.audioSrc)} /> : null}
+      {props.scenes.map((scene) => (
         <Sequence
           durationInFrames={scene.durationInFrames}
           from={scene.startFrame}
           key={scene.id}
           name={scene.id}
         >
-          <SceneCard scene={scene} title={title} />
+          <SceneCard scene={scene} title={props.title} />
         </Sequence>
       ))}
-      <BurnedInSubtitle subtitleCues={subtitleCues} />
+      <BurnedInSubtitle subtitleCues={props.subtitleCues} />
     </AbsoluteFill>
   );
 };

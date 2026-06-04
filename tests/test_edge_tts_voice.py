@@ -153,6 +153,34 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             srt_output_path=Path("data/voice-renders/demo.srt"),
         )
 
+    def test_cli_accepts_text_file_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            text_path = Path(temp_dir) / "latest.txt"
+            text_path.write_text("Bản tin AI thật.", encoding="utf-8")
+
+            with patch(
+                "pipelines.voice.edge_tts.synthesize_speech",
+                new=AsyncMock(),
+            ) as synthesize:
+                exit_code = main(
+                    [
+                        "--text-file",
+                        str(text_path),
+                        "--output",
+                        "data/voice-renders/latest.mp3",
+                        "--srt-output",
+                        "data/voice-renders/latest.srt",
+                    ]
+                )
+
+        self.assertEqual(0, exit_code)
+        synthesize.assert_awaited_once_with(
+            "Bản tin AI thật.",
+            Path("data/voice-renders/latest.mp3"),
+            voice=DEFAULT_VOICE,
+            srt_output_path=Path("data/voice-renders/latest.srt"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

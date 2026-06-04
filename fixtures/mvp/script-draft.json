@@ -1,0 +1,57 @@
+{
+  "schema_version": "1",
+  "script_id": "script_mvp_latest",
+  "language": "vi",
+  "target_duration_sec": 60,
+  "hook": "Ba tin Speech AI và Conversational AI đáng chú ý hôm nay, được chọn từ dữ liệu bản tin thật.",
+  "sections": [
+    {
+      "section_id": "section_1",
+      "story_id": "story_5",
+      "headline": "Travelers deploys AI-powered claims countrywide with OpenAI",
+      "narration": "Tin thứ 1: Travelers deploys AI-powered claims countrywide with OpenAI. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: matches speech/conversational AI keywords; comes from a trusted source tier; has stronger citation/evidence availability.",
+      "claims_ref": ["claim_1"],
+      "citations": [
+        {
+          "url": "https://openai.com/index/travelers",
+          "source_id": "openai-news",
+          "title": "Travelers deploys AI-powered claims countrywide with OpenAI"
+        }
+      ]
+    },
+    {
+      "section_id": "section_2",
+      "story_id": "story_4",
+      "headline": "OpenAI public policy agenda",
+      "narration": "Tin thứ 2: OpenAI public policy agenda. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: comes from a trusted source tier; has stronger citation/evidence availability; recent enough for a daily Shorts roundup.",
+      "claims_ref": ["claim_2"],
+      "citations": [
+        {
+          "url": "https://openai.com/index/public-policy-agenda",
+          "source_id": "openai-news",
+          "title": "OpenAI public policy agenda"
+        }
+      ]
+    },
+    {
+      "section_id": "section_3",
+      "story_id": "story_1194",
+      "headline": "Adding MCP Tools to Reachy Mini",
+      "narration": "Tin thứ 3: Adding MCP Tools to Reachy Mini. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: matches speech/conversational AI keywords.",
+      "claims_ref": ["claim_3"],
+      "citations": [
+        {
+          "url": "https://huggingface.co/blog/adding-mcp-tools-to-reachy-mini",
+          "source_id": "hugging-face-blog",
+          "title": "Adding MCP Tools to Reachy Mini"
+        }
+      ]
+    }
+  ],
+  "closing": "Theo dõi để cập nhật nhanh các chuyển động mới nhất của AI giọng nói và AI hội thoại.",
+  "source_links": [
+    "https://openai.com/index/travelers",
+    "https://openai.com/index/public-policy-agenda",
+    "https://huggingface.co/blog/adding-mcp-tools-to-reachy-mini"
+  ]
+}

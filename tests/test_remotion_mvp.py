@@ -46,18 +46,26 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("interpolate(frame, [0, 24], [32, 0]", composition_source)
         self.assertNotIn("[scene.startFrame, scene.startFrame + 24]", composition_source)
 
-    def test_daily_tech_news_short_uses_default_props_skeleton(self) -> None:
+    def test_daily_tech_news_short_loads_real_scene_plan_props(self) -> None:
         render_root = PROJECT_ROOT / "render" / "remotion"
 
-        default_scenes_source = (render_root / "defaultScenes.ts").read_text(encoding="utf-8")
+        scene_plan_props = render_root / "scenePlanProps.ts"
+        self.assertTrue(scene_plan_props.is_file())
+
+        scene_plan_source = scene_plan_props.read_text(encoding="utf-8")
         root_source = (render_root / "Root.tsx").read_text(encoding="utf-8")
         composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(encoding="utf-8")
 
-        self.assertIn("DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS", default_scenes_source)
-        self.assertIn("DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES", default_scenes_source)
-        self.assertIn("defaultProps={DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS}", root_source)
+        self.assertIn("loadScenePlanProps", scene_plan_source)
+        self.assertIn("scenePlanToDailyTechNewsShortProps", scene_plan_source)
+        self.assertIn("data/scene-plans/latest.json", scene_plan_source)
+        self.assertIn("throw new Error", scene_plan_source)
+        self.assertIn("source_card", scene_plan_source)
+        self.assertIn("subtitle_text", scene_plan_source)
+        self.assertIn("loadScenePlanProps", root_source)
+        self.assertIn("defaultProps={scenePlanProps}", root_source)
         self.assertIn(
-            "durationInFrames={DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES}",
+            "durationInFrames={scenePlanDurationInFrames}",
             root_source,
         )
         self.assertIn("DailyTechNewsShortProps", composition_source)
@@ -110,9 +118,30 @@ class RemotionMvpTests(unittest.TestCase):
             "currentFrame < cue.startFrame + cue.durationInFrames",
             subtitle_source,
         )
-        self.assertIn("subtitleCues={subtitleCues}", composition_source)
+        self.assertIn("subtitleCues={props.subtitleCues}", composition_source)
         self.assertIn("subtitleCues:", default_scenes_source)
         self.assertIn("- [x] Tạo component subtitle burned-in", readme)
+
+    def test_daily_tech_news_short_embeds_mvp_voice_audio(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+
+        composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(
+            encoding="utf-8"
+        )
+        types_source = (render_root / "types.ts").read_text(encoding="utf-8")
+        scene_plan_source = (render_root / "scenePlanProps.ts").read_text(encoding="utf-8")
+        export_script = (PROJECT_ROOT / "scripts" / "export-mvp-render.mjs").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("Audio", composition_source)
+        self.assertIn("staticFile", composition_source)
+        self.assertIn("<Audio", composition_source)
+        self.assertIn("audioSrc?: string", types_source)
+        self.assertIn("audioSrc", scene_plan_source)
+        self.assertIn("data/voice-renders/latest.mp3", export_script)
+        self.assertIn("public/mvp/latest.mp3", export_script)
+        self.assertIn("sourceAudio", export_script)
 
     def test_daily_tech_news_short_uses_headline_and_source_card_components(self) -> None:
         render_root = PROJECT_ROOT / "render" / "remotion"
@@ -171,6 +200,9 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("process.execPath", script_source)
         self.assertIn("remotion-cli.js", script_source)
         self.assertNotIn("npx.cmd", script_source)
+        self.assertIn("data/scene-plans/latest.json", script_source)
+        self.assertIn("--props", script_source)
+        self.assertIn("existsSync", script_source)
         self.assertIn("DailyTechNewsShort", script_source)
         self.assertIn("durationSeconds", script_source)
         self.assertIn("- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON", readme)

@@ -1,0 +1,95 @@
+{
+  "schema_version": "1",
+  "scene_plan_id": "scene_plan_mvp_latest",
+  "script_id": "script_mvp_latest",
+  "video_format": {
+    "aspect_ratio": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "scenes": [
+    {
+      "scene_id": "scene_1",
+      "section_id": "hook",
+      "start_sec": 0,
+      "end_sec": 5,
+      "visual_type": "hook_card",
+      "on_screen_text": ["Bản tin AI hôm nay"],
+      "subtitle_text": "Ba tin Speech AI và Conversational AI đáng chú ý hôm nay, được chọn từ dữ liệu bản tin thật.",
+      "subtitle_mode": "burned_in",
+      "asset_refs": [],
+      "claims_ref": [],
+      "source_card": null
+    },
+    {
+      "scene_id": "scene_2",
+      "section_id": "section_1",
+      "start_sec": 5,
+      "end_sec": 21.666666666666668,
+      "visual_type": "article_source_card",
+      "on_screen_text": [
+        "Travelers deploys AI-powered claims countrywide with OpenAI"
+      ],
+      "subtitle_text": "Tin thứ 1: Travelers deploys AI-powered claims countrywide with OpenAI. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: matches speech/conversational AI keywords; comes from a trusted source tier; has stronger citation/evidence availability.",
+      "subtitle_mode": "burned_in",
+      "asset_refs": [],
+      "claims_ref": ["claim_1"],
+      "source_card": {
+        "label": "Nguồn: openai-news",
+        "url": "https://openai.com/index/travelers",
+        "source_id": "openai-news",
+        "title": "Travelers deploys AI-powered claims countrywide with OpenAI"
+      }
+    },
+    {
+      "scene_id": "scene_3",
+      "section_id": "section_2",
+      "start_sec": 21.666666666666668,
+      "end_sec": 38.333333333333336,
+      "visual_type": "article_source_card",
+      "on_screen_text": ["OpenAI public policy agenda"],
+      "subtitle_text": "Tin thứ 2: OpenAI public policy agenda. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: comes from a trusted source tier; has stronger citation/evidence availability; recent enough for a daily Shorts roundup.",
+      "subtitle_mode": "burned_in",
+      "asset_refs": [],
+      "claims_ref": ["claim_2"],
+      "source_card": {
+        "label": "Nguồn: openai-news",
+        "url": "https://openai.com/index/public-policy-agenda",
+        "source_id": "openai-news",
+        "title": "OpenAI public policy agenda"
+      }
+    },
+    {
+      "scene_id": "scene_4",
+      "section_id": "section_3",
+      "start_sec": 38.333333333333336,
+      "end_sec": 55,
+      "visual_type": "article_source_card",
+      "on_screen_text": ["Adding MCP Tools to Reachy Mini"],
+      "subtitle_text": "Tin thứ 3: Adding MCP Tools to Reachy Mini. Đây là một bản tin liên quan tới Speech AI hoặc Conversational AI được hệ thống xếp hạng từ dữ liệu nguồn thật. Lý do được chọn: matches speech/conversational AI keywords.",
+      "subtitle_mode": "burned_in",
+      "asset_refs": [],
+      "claims_ref": ["claim_3"],
+      "source_card": {
+        "label": "Nguồn: hugging-face-blog",
+        "url": "https://huggingface.co/blog/adding-mcp-tools-to-reachy-mini",
+        "source_id": "hugging-face-blog",
+        "title": "Adding MCP Tools to Reachy Mini"
+      }
+    },
+    {
+      "scene_id": "scene_5",
+      "section_id": "outro",
+      "start_sec": 55,
+      "end_sec": 60,
+      "visual_type": "outro_card",
+      "on_screen_text": ["Tóm tắt nhanh"],
+      "subtitle_text": "Theo dõi để cập nhật nhanh các chuyển động mới nhất của AI giọng nói và AI hội thoại.",
+      "subtitle_mode": "burned_in",
+      "asset_refs": [],
+      "claims_ref": [],
+      "source_card": null
+    }
+  ]
+}
