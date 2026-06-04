@@ -8,7 +8,8 @@
     "lint:markdown": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1 -Group Markdown",
     "render:preview": "remotion studio render/remotion/index.ts",
     "render:check": "remotion compositions render/remotion/index.ts",
-    "render:video": "remotion render render/remotion/index.ts DailyTechNewsShort data/renders/daily-tech-news-short.mp4 --codec=h264"
+    "render:video": "remotion render render/remotion/index.ts DailyTechNewsShort data/renders/daily-tech-news-short.mp4 --codec=h264",
+    "render:export": "node scripts/export-mvp-render.mjs"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.0",

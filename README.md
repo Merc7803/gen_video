@@ -701,7 +701,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Tạo thumbnail frame selector
 
-- [ ] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
+- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
 
 - [ ] Tạo fallback render nếu thiếu asset ở một scene
 
@@ -869,7 +869,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Tạo component headline/source card
 
-   - [ ] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
+   - [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
 
 6. **Demo command**
 

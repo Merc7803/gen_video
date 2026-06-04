@@ -145,6 +145,34 @@ class RemotionMvpTests(unittest.TestCase):
             composition_source,
         )
 
+    def test_mvp_render_export_writes_mp4_srt_thumbnail_and_metadata(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        export_script = PROJECT_ROOT / "scripts" / "export-mvp-render.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("render:export", package_json["scripts"])
+        self.assertEqual(
+            "node scripts/export-mvp-render.mjs",
+            package_json["scripts"]["render:export"],
+        )
+        self.assertTrue(export_script.is_file())
+
+        script_source = export_script.read_text(encoding="utf-8")
+        self.assertIn("daily-tech-news-short.mp4", script_source)
+        self.assertIn("subtitles.srt", script_source)
+        self.assertIn("thumbnail.png", script_source)
+        self.assertIn("metadata.json", script_source)
+        self.assertIn("data/voice-renders/demo.srt", script_source)
+        self.assertIn("remotion", script_source)
+        self.assertIn("render", script_source)
+        self.assertIn("still", script_source)
+        self.assertIn("process.execPath", script_source)
+        self.assertIn("remotion-cli.js", script_source)
+        self.assertNotIn("npx.cmd", script_source)
+        self.assertIn("DailyTechNewsShort", script_source)
+        self.assertIn("durationSeconds", script_source)
+        self.assertIn("- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON", readme)
+
 
 if __name__ == "__main__":
     unittest.main()
