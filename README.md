@@ -675,7 +675,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Viết từ điển pronunciation cho tên người/công ty/model
 
-- [ ] Sinh SRT ban đầu từ TTS
+- [x] Sinh SRT ban đầu từ TTS
 
 - [ ] Viết bước align subtitle timing
 
@@ -846,12 +846,12 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Tích hợp edge-tts cho MVP
 
-   - [ ] Sinh SRT ban đầu từ TTS
+   - [x] Sinh SRT ban đầu từ TTS
 
    Chạy thử voice MVP:
 
    ```powershell
-   venv\Scripts\python.exe -m pipelines.voice.edge_tts --text "Xin chào, đây là bản tin AI hôm nay." --output data\voice-renders\demo.mp3
+   venv\Scripts\python.exe -m pipelines.voice.edge_tts --text "Xin chào, đây là bản tin AI hôm nay." --output data\voice-renders\demo.mp3 --srt-output data\voice-renders\demo.srt
    ```
 
 5. **Render**

@@ -24,12 +24,35 @@ class FakeCommunicate:
     async def save(self, output_path: str) -> None:
         self.saves.append(Path(output_path))
 
+    async def stream(self):
+        yield {"type": "audio", "data": b"audio-bytes"}
+        yield {
+            "type": "SentenceBoundary",
+            "offset": 0,
+            "duration": 10000000,
+            "text": "Xin chao",
+        }
+
+
+class FakeSubMaker:
+    fed_chunks: list[dict] = []
+
+    def feed(self, chunk: dict) -> None:
+        self.fed_chunks.append(chunk)
+
+    def get_srt(self) -> str:
+        return "1\n00:00:00,000 --> 00:00:01,000\nXin chao\n"
+
 
 class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         FakeCommunicate.calls = []
         FakeCommunicate.saves = []
-        self.edge_tts_module = SimpleNamespace(Communicate=FakeCommunicate)
+        FakeSubMaker.fed_chunks = []
+        self.edge_tts_module = SimpleNamespace(
+            Communicate=FakeCommunicate,
+            SubMaker=FakeSubMaker,
+        )
 
     async def test_synthesize_speech_saves_audio_with_default_voice(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -42,6 +65,38 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([("Xin chao MVP", DEFAULT_VOICE)], FakeCommunicate.calls)
             self.assertEqual([output_path], FakeCommunicate.saves)
             self.assertTrue(output_path.parent.exists())
+
+    async def test_synthesize_speech_writes_audio_and_srt_when_srt_output_is_set(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audio_path = Path(temp_dir) / "audio" / "voice.mp3"
+            srt_path = Path(temp_dir) / "subtitles" / "voice.srt"
+
+            with patch.dict(sys.modules, {"edge_tts": self.edge_tts_module}):
+                result = await synthesize_speech(
+                    "Xin chao MVP",
+                    audio_path,
+                    srt_output_path=srt_path,
+                )
+
+            self.assertEqual(audio_path, result)
+            self.assertEqual(b"audio-bytes", audio_path.read_bytes())
+            self.assertEqual(
+                "1\n00:00:00,000 --> 00:00:01,000\nXin chao\n",
+                srt_path.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                [
+                    {
+                        "type": "SentenceBoundary",
+                        "offset": 0,
+                        "duration": 10000000,
+                        "text": "Xin chao",
+                    },
+                ],
+                FakeSubMaker.fed_chunks,
+            )
 
     async def test_synthesize_speech_rejects_empty_text(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -71,6 +126,31 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             "Xin chao",
             Path("data/voice-renders/demo.mp3"),
             voice="vi-VN-NamMinhNeural",
+            srt_output_path=None,
+        )
+
+    def test_cli_accepts_srt_output_argument(self) -> None:
+        with patch(
+            "pipelines.voice.edge_tts.synthesize_speech",
+            new=AsyncMock(),
+        ) as synthesize:
+            exit_code = main(
+                [
+                    "--text",
+                    "Xin chao",
+                    "--output",
+                    "data/voice-renders/demo.mp3",
+                    "--srt-output",
+                    "data/voice-renders/demo.srt",
+                ]
+            )
+
+        self.assertEqual(0, exit_code)
+        synthesize.assert_awaited_once_with(
+            "Xin chao",
+            Path("data/voice-renders/demo.mp3"),
+            voice=DEFAULT_VOICE,
+            srt_output_path=Path("data/voice-renders/demo.srt"),
         )
 
 

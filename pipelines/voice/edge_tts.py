@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from pathlib import Path
 from collections.abc import Sequence
+from pathlib import Path
 
 
 DEFAULT_VOICE = "vi-VN-HoaiMyNeural"
@@ -14,6 +14,7 @@ async def synthesize_speech(
     output_path: str | Path,
     *,
     voice: str = DEFAULT_VOICE,
+    srt_output_path: str | Path | None = None,
 ) -> Path:
     cleaned_text = text.strip()
     if not cleaned_text:
@@ -25,7 +26,25 @@ async def synthesize_speech(
     import edge_tts
 
     communicate = edge_tts.Communicate(cleaned_text, voice)
-    await communicate.save(str(destination))
+    if srt_output_path is None:
+        await communicate.save(str(destination))
+        return destination
+
+    subtitles_destination = Path(srt_output_path)
+    subtitles_destination.parent.mkdir(parents=True, exist_ok=True)
+
+    sub_maker = edge_tts.SubMaker()
+    with destination.open("wb") as audio_file:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_file.write(chunk["data"])
+            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+                sub_maker.feed(chunk)
+
+    subtitles_destination.write_text(
+        sub_maker.get_srt(),
+        encoding="utf-8",
+    )
     return destination
 
 
@@ -45,6 +64,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_VOICE,
         help=f"edge-tts voice name. Defaults to {DEFAULT_VOICE}.",
     )
+    parser.add_argument(
+        "--srt-output",
+        type=Path,
+        default=None,
+        help="Optional SRT subtitle output path.",
+    )
     return parser
 
 
@@ -55,6 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.text,
             args.output,
             voice=args.voice,
+            srt_output_path=args.srt_output,
         )
     )
     return 0
