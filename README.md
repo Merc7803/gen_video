@@ -603,7 +603,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Viết rule cluster theo entity + event keywords + thời gian
 
-- [ ] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
+- [x] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
 
 - [ ] Tạo blacklist cho clickbait/headline rác
 
@@ -826,7 +826,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
 2. **Story selection**
 
-   - [ ] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
+   - [x] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
 
    - [ ] Ép mọi claim phải có `citations[]`
 

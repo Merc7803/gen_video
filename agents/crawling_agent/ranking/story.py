@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+SPEECH_KEYWORDS = {
+    "speech",
+    "voice",
+    "tts",
+    "stt",
+    "text to speech",
+    "speech recognition",
+    "realtime audio",
+    "real-time audio",
+}
+CONVERSATION_KEYWORDS = {
+    "conversation",
+    "conversational",
+    "chatbot",
+    "assistant",
+    "dialogue",
+    "realtime",
+    "real-time",
+    "voice assistant",
+}
+TIER_SCORES = {
+    "official": 1.0,
+    "trade_press": 0.75,
+    "community_discovery": 0.45,
+}
+EVIDENCE_POLICY_SCORES = {
+    "claim_source": 1.0,
+    "verify_important_claims": 0.75,
+    "discovery_only": 0.4,
+}
+WEIGHTS = {
+    "recency": 0.25,
+    "source_quality": 0.2,
+    "relevance": 0.25,
+    "novelty": 0.15,
+    "evidence_availability": 0.15,
+}
+
+
+@dataclass(frozen=True)
+class RankedStory:
+    article_id: int
+    title: str
+    url: str
+    source_id: str
+    total_score: float
+    scores: dict[str, float]
+    reasons: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "article_id": self.article_id,
+            "title": self.title,
+            "url": self.url,
+            "source_id": self.source_id,
+            "total_score": self.total_score,
+            "scores": self.scores,
+            "reasons": self.reasons,
+        }
+
+
+def score_article(article: dict[str, Any], source: dict[str, Any] | None, *, now: datetime | None = None) -> RankedStory:
+    now = now or datetime.now(timezone.utc)
+    source_metadata = (source or {}).get("metadata") or {}
+    scores = {
+        "recency": _recency_score(article, now),
+        "source_quality": _source_quality_score(source_metadata),
+        "relevance": _relevance_score(article),
+        "novelty": 1.0,
+        "evidence_availability": _evidence_availability_score(article, source_metadata),
+    }
+    return _ranked_story(article, scores)
+
+
+def rank_articles(
+    articles: list[dict[str, Any]],
+    sources_by_id: dict[str, dict[str, Any]],
+    *,
+    top: int = 3,
+    now: datetime | None = None,
+) -> list[RankedStory]:
+    scored = [score_article(article, sources_by_id.get(str(article.get("source_id"))), now=now) for article in articles]
+    candidates = sorted(scored, key=lambda story: story.total_score, reverse=True)
+    selected: list[RankedStory] = []
+    for candidate in candidates:
+        novelty = _novelty_score(candidate.title, [story.title for story in selected])
+        scores = dict(candidate.scores)
+        scores["novelty"] = novelty
+        selected.append(_ranked_story(candidate.to_dict(), scores))
+        selected.sort(key=lambda story: story.total_score, reverse=True)
+        selected = selected[:top]
+    return selected
+
+
+def write_ranked_stories(stories: list[RankedStory], output_path: str | Path) -> None:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": "1",
+        "count": len(stories),
+        "stories": [story.to_dict() for story in stories],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _ranked_story(article: dict[str, Any], scores: dict[str, float]) -> RankedStory:
+    rounded_scores = {key: round(value, 4) for key, value in scores.items()}
+    total = sum(rounded_scores[key] * WEIGHTS[key] for key in WEIGHTS)
+    return RankedStory(
+        article_id=int(article.get("article_id") or article["id"]),
+        title=str(article["title"]),
+        url=str(article["url"]),
+        source_id=str(article["source_id"]),
+        total_score=round(total * 100, 2),
+        scores=rounded_scores,
+        reasons=_reasons(rounded_scores),
+    )
+
+
+def _recency_score(article: dict[str, Any], now: datetime) -> float:
+    timestamp = _parse_datetime(article.get("published_at") or article.get("discovered_at"))
+    if timestamp is None:
+        return 0.25
+    age_hours = max((now - timestamp).total_seconds() / 3600, 0)
+    return max(0.0, math.exp(-age_hours / 72))
+
+
+def _source_quality_score(metadata: dict[str, Any]) -> float:
+    return TIER_SCORES.get(str(metadata.get("tier") or ""), 0.5)
+
+
+def _evidence_availability_score(article: dict[str, Any], metadata: dict[str, Any]) -> float:
+    base = EVIDENCE_POLICY_SCORES.get(str(metadata.get("evidence_policy") or ""), 0.5)
+    if article.get("content_text"):
+        return min(1.0, base + 0.15)
+    if article.get("summary"):
+        return min(0.85, base)
+    return max(0.2, base - 0.25)
+
+
+def _relevance_score(article: dict[str, Any]) -> float:
+    text = " ".join(
+        str(article.get(key) or "")
+        for key in ("title", "summary", "content_text")
+    ).lower()
+    speech_hits = sum(1 for keyword in SPEECH_KEYWORDS if keyword in text)
+    conversation_hits = sum(1 for keyword in CONVERSATION_KEYWORDS if keyword in text)
+    score = min(1.0, (speech_hits * 0.22) + (conversation_hits * 0.18))
+    return score if score > 0 else 0.1
+
+
+def _novelty_score(title: str, selected_titles: list[str]) -> float:
+    if not selected_titles:
+        return 1.0
+    title_tokens = _tokens(title)
+    if not title_tokens:
+        return 0.8
+    max_similarity = max(_jaccard(title_tokens, _tokens(selected)) for selected in selected_titles)
+    return max(0.25, 1.0 - max_similarity)
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _tokens(value: str) -> set[str]:
+    return {token for token in re.findall(r"[a-z0-9]+", value.lower()) if len(token) > 2}
+
+
+def _jaccard(left: set[str], right: set[str]) -> float:
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def _reasons(scores: dict[str, float]) -> list[str]:
+    reasons: list[str] = []
+    if scores["relevance"] >= 0.5:
+        reasons.append("matches speech/conversational AI keywords")
+    if scores["source_quality"] >= 0.75:
+        reasons.append("comes from a trusted source tier")
+    if scores["evidence_availability"] >= 0.75:
+        reasons.append("has stronger citation/evidence availability")
+    if scores["recency"] >= 0.7:
+        reasons.append("recent enough for a daily Shorts roundup")
+    return reasons or ["ranked by baseline MVP scoring"]

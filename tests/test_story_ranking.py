@@ -1,0 +1,142 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from crawling_agent.ranking.story import rank_articles, score_article, write_ranked_stories
+
+
+NOW = datetime(2026, 6, 4, 12, 0, tzinfo=timezone.utc)
+
+
+def article(**overrides):
+    base = {
+        "id": 1,
+        "title": "New speech AI model for real-time conversation",
+        "url": "https://example.com/story",
+        "source_id": "official-src",
+        "published_at": (NOW - timedelta(hours=2)).isoformat(),
+        "discovered_at": NOW.isoformat(),
+        "summary": "Voice assistant update for conversational AI.",
+        "content_text": "The story describes speech recognition, text to speech, and chatbot usage.",
+        "raw_metadata": {},
+    }
+    base.update(overrides)
+    return base
+
+
+def source(**overrides):
+    base = {
+        "id": "official-src",
+        "name": "Official Source",
+        "metadata": {"tier": "official", "evidence_policy": "claim_source"},
+    }
+    base.update(overrides)
+    return base
+
+
+class StoryRankingTests(unittest.TestCase):
+    def test_official_source_scores_higher_than_community_source(self) -> None:
+        official = score_article(article(), source(), now=NOW)
+        community = score_article(
+            article(source_id="community-src"),
+            source(
+                id="community-src",
+                metadata={"tier": "community_discovery", "evidence_policy": "discovery_only"},
+            ),
+            now=NOW,
+        )
+
+        self.assertGreater(official.scores["source_quality"], community.scores["source_quality"])
+        self.assertGreater(official.scores["evidence_availability"], community.scores["evidence_availability"])
+
+    def test_speech_and_conversation_keywords_raise_relevance(self) -> None:
+        relevant = score_article(article(), source(), now=NOW)
+        generic = score_article(
+            article(
+                title="Generic AI funding round",
+                summary="A broad startup funding story.",
+                content_text="The article discusses enterprise software budgets.",
+            ),
+            source(),
+            now=NOW,
+        )
+
+        self.assertGreater(relevant.scores["relevance"], generic.scores["relevance"])
+
+    def test_recent_articles_score_higher_than_old_articles(self) -> None:
+        recent = score_article(article(published_at=(NOW - timedelta(hours=1)).isoformat()), source(), now=NOW)
+        old = score_article(article(published_at=(NOW - timedelta(days=10)).isoformat()), source(), now=NOW)
+
+        self.assertGreater(recent.scores["recency"], old.scores["recency"])
+
+    def test_rank_articles_returns_top_items_with_score_breakdown(self) -> None:
+        ranked = rank_articles(
+            [
+                article(id=1, title="Speech AI launch"),
+                article(id=2, title="Unrelated cloud pricing", summary="", content_text="Cloud storage pricing."),
+            ],
+            {"official-src": source()},
+            top=1,
+            now=NOW,
+        )
+
+        self.assertEqual(len(ranked), 1)
+        payload = ranked[0].to_dict()
+        self.assertEqual(payload["article_id"], 1)
+        self.assertIn("total_score", payload)
+        self.assertIn("recency", payload["scores"])
+        self.assertIn("relevance", payload["scores"])
+        self.assertTrue(payload["reasons"])
+
+    def test_write_ranked_stories_persists_latest_json(self) -> None:
+        ranked = rank_articles([article()], {"official-src": source()}, top=1, now=NOW)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_path = Path(tmp) / "latest.json"
+            write_ranked_stories(ranked, output_path)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(payload["stories"][0]["article_id"], 1)
+        self.assertEqual(payload["count"], 1)
+
+    def test_ranking_cli_rejects_negative_top(self) -> None:
+        from crawling_agent.ranking.__main__ import main
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as exc:
+                main(["--top", "-1"])
+
+        self.assertEqual(exc.exception.code, 2)
+
+    def test_ranking_cli_writes_output_file(self) -> None:
+        from crawling_agent.ranking.__main__ import main
+
+        repository = Mock()
+        repository.list_articles.return_value = [article()]
+        repository.list_sources.return_value = [source()]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output_path = Path(tmp) / "ranked.json"
+            with (
+                patch("crawling_agent.ranking.__main__.Settings"),
+                patch("crawling_agent.ranking.__main__.initialize_database"),
+                patch("crawling_agent.ranking.__main__.connect"),
+                patch("crawling_agent.ranking.__main__.Repository", return_value=repository),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                exit_code = main(["--limit", "10", "--top", "1", "--output", str(output_path)])
+
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload["count"], 1)
+        repository.list_articles.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
