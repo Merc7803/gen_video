@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -195,6 +197,135 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("daily-tech-news-short.mp4", script_source)
         self.assertIn("duration", script_source)
         self.assertIn("- [x] Kiểm tra video duration trong ngưỡng mục tiêu", readme)
+
+
+    def test_mvp_citation_check_passes_when_script_and_scene_are_supported(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        citation_script = PROJECT_ROOT / "scripts" / "check-mvp-citations.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("qa:check-citations", package_json["scripts"])
+        self.assertEqual(
+            "node scripts/check-mvp-citations.mjs",
+            package_json["scripts"]["qa:check-citations"],
+        )
+        self.assertTrue(citation_script.is_file())
+        self.assertIn("- [x] Kiểm tra claim nào không có citation", readme)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script.json"
+            scene_path = Path(temp_dir) / "scene.json"
+            script_path.write_text(
+                json.dumps(
+                    {
+                        "sections": [
+                            {
+                                "section_id": "section_01",
+                                "claims_ref": ["claim_01"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/article",
+                                        "source_id": "example",
+                                        "title": "Example article",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scene_path.write_text(
+                json.dumps(
+                    {
+                        "scenes": [
+                            {
+                                "scene_id": "scene_01",
+                                "claims_ref": ["claim_01"],
+                                "source_card": {
+                                    "label": "Nguồn: Example",
+                                    "url": "https://example.com/article",
+                                    "source_id": "example",
+                                    "title": "Example article",
+                                },
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(citation_script),
+                    "--script-draft",
+                    str(script_path),
+                    "--scene-plan",
+                    str(scene_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("Citation QA OK", result.stdout)
+
+    def test_mvp_citation_check_fails_for_missing_citations_and_source_cards(self) -> None:
+        citation_script = PROJECT_ROOT / "scripts" / "check-mvp-citations.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script.json"
+            scene_path = Path(temp_dir) / "scene.json"
+            script_path.write_text(
+                json.dumps(
+                    {
+                        "sections": [
+                            {
+                                "section_id": "section_missing",
+                                "claims_ref": ["claim_01"],
+                                "citations": [],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            scene_path.write_text(
+                json.dumps(
+                    {
+                        "scenes": [
+                            {
+                                "scene_id": "scene_missing",
+                                "claims_ref": ["claim_01"],
+                                "source_card": None,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(citation_script),
+                    "--script-draft",
+                    str(script_path),
+                    "--scene-plan",
+                    str(scene_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("section_missing", result.stderr)
+        self.assertIn("scene_missing", result.stderr)
 
 
 if __name__ == "__main__":

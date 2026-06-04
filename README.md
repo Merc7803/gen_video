@@ -721,7 +721,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Kiểm tra loudness
 
-- [ ] Kiểm tra claim nào không có citation
+- [x] Kiểm tra claim nào không có citation
 
 - [ ] Kiểm tra disclosure AI cho từng platform
 
@@ -875,6 +875,6 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Kiểm tra video duration trong ngưỡng mục tiêu
 
-   - [ ] Kiểm tra claim nào không có citation
+   - [x] Kiểm tra claim nào không có citation
 
    - [ ] Tạo end-to-end dry-run command
