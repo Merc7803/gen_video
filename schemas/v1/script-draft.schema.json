@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:script-draft",
+  "title": "ScriptDraft v1",
+  "description": "MVP script draft for a Vietnamese Speech AI / Conversational AI Shorts video.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "description": "Major schema version for this payload."
+    },
+    "script_id": {
+      "type": "string",
+      "description": "Stable identifier for the script draft.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "language": {
+      "type": "string",
+      "description": "Narration language for the MVP script.",
+      "enum": ["vi"]
+    },
+    "target_duration_sec": {
+      "type": "integer",
+      "description": "Target duration for the MVP Shorts video.",
+      "minimum": 60,
+      "maximum": 90
+    },
+    "hook": {
+      "type": "string",
+      "description": "Short opening narration.",
+      "minLength": 1,
+      "maxLength": 280
+    },
+    "sections": {
+      "type": "array",
+      "description": "Narration sections mapped to selected ranked stories.",
+      "items": {
+        "$ref": "#/$defs/section"
+      },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "closing": {
+      "type": "string",
+      "description": "Short closing narration.",
+      "minLength": 1,
+      "maxLength": 280
+    },
+    "source_links": {
+      "type": "array",
+      "description": "Unique source URLs used by the script.",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schema_version",
+    "script_id",
+    "language",
+    "target_duration_sec",
+    "hook",
+    "sections",
+    "closing",
+    "source_links"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "section": {
+      "type": "object",
+      "properties": {
+        "section_id": {
+          "type": "string",
+          "description": "Stable identifier for this script section.",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "story_id": {
+          "type": "string",
+          "description": "Ranked story identifier used by this section.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "headline": {
+          "type": "string",
+          "description": "Short display headline for this section.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "narration": {
+          "type": "string",
+          "description": "Narration text for this section.",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "claims_ref": {
+          "type": "array",
+          "description": "Claim identifiers referenced by the narration.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "citations": {
+          "type": "array",
+          "description": "Citations supporting the factual claims in this section.",
+          "items": {
+            "$ref": "#/$defs/citation"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "section_id",
+        "story_id",
+        "headline",
+        "narration",
+        "claims_ref",
+        "citations"
+      ],
+      "additionalProperties": false
+    },
+    "citation": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Source URL for the citation.",
+          "format": "uri"
+        },
+        "source_id": {
+          "type": "string",
+          "description": "Source identifier from the ranking input.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "description": "Source title used for source cards and review.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "published_at": {
+          "type": "string",
+          "description": "Optional source publication timestamp.",
+          "format": "date-time"
+        }
+      },
+      "required": ["url", "source_id", "title"],
+      "additionalProperties": false
+    }
+  }
+}

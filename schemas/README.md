@@ -30,3 +30,6 @@ Schema nghiệp vụ hiện có:
 
 - `schemas/v1/source-config.schema.json`: cấu hình cho một nguồn RSS của
   crawling agent.
+- `schemas/v1/script-draft.schema.json`: bản nháp script MVP tiếng Việt cho video
+  Shorts Speech AI / Conversational AI, có tham chiếu claim và citation theo từng
+  section.

@@ -834,7 +834,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
 3. **Script và scene**
 
-   - [ ] Thiết kế `ScriptDraft` schema
+   - [x] Thiết kế `ScriptDraft` schema
 
    - [ ] Thiết kế `ScenePlan` schema
 
