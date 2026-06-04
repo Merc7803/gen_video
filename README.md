@@ -623,7 +623,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Thiết kế `ScriptDraft` schema
 
-- [ ] Chốt format video 9:16 mặc định
+- [x] Chốt format video 9:16 mặc định
 
 - [ ] Tạo guideline hook 3–5 giây
 
@@ -838,7 +838,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Thiết kế `ScenePlan` schema
 
-   - [ ] Chốt format video 9:16 mặc định
+   - [x] Chốt format video 9:16 mặc định
 
    - [ ] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
 
