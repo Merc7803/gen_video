@@ -3,6 +3,12 @@ export type SourceCard = {
   url: string;
 };
 
+export type SubtitleCue = {
+  startFrame: number;
+  durationInFrames: number;
+  text: string;
+};
+
 export type DailyTechNewsScene = {
   id: string;
   startFrame: number;
@@ -15,4 +21,5 @@ export type DailyTechNewsScene = {
 export type DailyTechNewsShortProps = {
   title: string;
   scenes: DailyTechNewsScene[];
+  subtitleCues?: SubtitleCue[];
 };

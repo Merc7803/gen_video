@@ -2,6 +2,28 @@ import type {DailyTechNewsShortProps} from "./types";
 
 export const DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS: DailyTechNewsShortProps = {
   title: "Daily Tech News Short",
+  subtitleCues: [
+    {
+      startFrame: 24,
+      durationInFrames: 120,
+      text: "3 tin Speech AI va Conversational AI dang chu y hom nay.",
+    },
+    {
+      startFrame: 240,
+      durationInFrames: 180,
+      text: "Speech AI dang cai thien do tu nhien va toc do phan hoi.",
+    },
+    {
+      startFrame: 840,
+      durationInFrames: 180,
+      text: "Conversational AI dang tien toi cac workflow co ngu canh.",
+    },
+    {
+      startFrame: 1440,
+      durationInFrames: 150,
+      text: "Tom tat nhanh: render MVP da san sang noi voi scene plan.",
+    },
+  ],
   scenes: [
     {
       id: "hook",

@@ -691,7 +691,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Tạo composition `DailyTechNewsShort`
 
-- [ ] Tạo component subtitle burned-in
+- [x] Tạo component subtitle burned-in
 
 - [ ] Tạo component headline/source card
 
@@ -865,7 +865,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Tạo composition `DailyTechNewsShort`
 
-   - [ ] Tạo component subtitle burned-in
+   - [x] Tạo component subtitle burned-in
 
    - [ ] Tạo component headline/source card
 

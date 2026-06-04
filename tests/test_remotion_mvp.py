@@ -85,5 +85,33 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("- [x] Tạo composition `DailyTechNewsShort`", readme)
 
 
+    def test_daily_tech_news_short_supports_burned_in_subtitle_cues(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+
+        subtitle_component = render_root / "BurnedInSubtitle.tsx"
+        self.assertTrue(subtitle_component.is_file())
+
+        subtitle_source = subtitle_component.read_text(encoding="utf-8")
+        types_source = (render_root / "types.ts").read_text(encoding="utf-8")
+        default_scenes_source = (render_root / "defaultScenes.ts").read_text(encoding="utf-8")
+        composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(encoding="utf-8")
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("export type SubtitleCue", types_source)
+        self.assertIn("subtitleCues?: SubtitleCue[]", types_source)
+        self.assertIn("startFrame: number", types_source)
+        self.assertIn("durationInFrames: number", types_source)
+        self.assertIn("text: string", types_source)
+
+        self.assertIn("currentFrame >= cue.startFrame", subtitle_source)
+        self.assertIn(
+            "currentFrame < cue.startFrame + cue.durationInFrames",
+            subtitle_source,
+        )
+        self.assertIn("subtitleCues={subtitleCues}", composition_source)
+        self.assertIn("subtitleCues:", default_scenes_source)
+        self.assertIn("- [x] Tạo component subtitle burned-in", readme)
+
+
 if __name__ == "__main__":
     unittest.main()

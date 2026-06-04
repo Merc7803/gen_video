@@ -1,4 +1,5 @@
 import {AbsoluteFill, Sequence, interpolate, useCurrentFrame} from "remotion";
+import {BurnedInSubtitle} from "./BurnedInSubtitle";
 import type {DailyTechNewsScene, DailyTechNewsShortProps} from "./types";
 
 type SceneCardProps = {
@@ -84,7 +85,11 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
   );
 };
 
-export const DailyTechNewsShort = ({title, scenes}: DailyTechNewsShortProps) => {
+export const DailyTechNewsShort = ({
+  title,
+  scenes,
+  subtitleCues,
+}: DailyTechNewsShortProps) => {
   return (
     <AbsoluteFill style={{backgroundColor: "#08111f"}}>
       {scenes.map((scene) => (
@@ -97,6 +102,7 @@ export const DailyTechNewsShort = ({title, scenes}: DailyTechNewsShortProps) => 
           <SceneCard scene={scene} title={title} />
         </Sequence>
       ))}
+      <BurnedInSubtitle subtitleCues={subtitleCues} />
     </AbsoluteFill>
   );
 };
