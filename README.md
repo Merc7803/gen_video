@@ -828,7 +828,9 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
 
-   - [ ] Ép mọi claim phải có `citations[]`
+   - [x] Thêm relevance filter bắt buộc cho Speech AI / Conversational AI
+
+   - [x] Ép mọi claim phải có `citations[]`
 
 3. **Script và scene**
 

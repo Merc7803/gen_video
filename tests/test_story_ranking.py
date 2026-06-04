@@ -93,6 +93,41 @@ class StoryRankingTests(unittest.TestCase):
         self.assertIn("relevance", payload["scores"])
         self.assertTrue(payload["reasons"])
 
+    def test_rank_articles_filters_out_unrelated_ai_stories(self) -> None:
+        ranked = rank_articles(
+            [
+                article(id=1, title="Speech AI launch"),
+                article(
+                    id=2,
+                    title="Generic AI funding round",
+                    summary="A startup raised new capital.",
+                    content_text="The article discusses valuation and enterprise software budgets.",
+                ),
+            ],
+            {"official-src": source()},
+            top=3,
+            now=NOW,
+        )
+
+        self.assertEqual([story.article_id for story in ranked.stories], [1])
+        self.assertEqual(ranked.input_count, 2)
+        self.assertEqual(ranked.eligible_count, 1)
+        self.assertEqual(ranked.filtered_out_count, 1)
+        self.assertEqual(ranked.filter_policy, "strict_speech_conversation_ai")
+
+    def test_ranked_stories_include_claim_level_citations(self) -> None:
+        ranked = rank_articles([article()], {"official-src": source()}, top=1, now=NOW)
+
+        payload = ranked[0].to_dict()
+        self.assertTrue(payload["claims"])
+        for claim in payload["claims"]:
+            self.assertTrue(claim["text"])
+            self.assertTrue(claim["citations"])
+            for citation in claim["citations"]:
+                self.assertEqual(citation["url"], "https://example.com/story")
+                self.assertEqual(citation["source_id"], "official-src")
+                self.assertEqual(citation["title"], "New speech AI model for real-time conversation")
+
     def test_write_ranked_stories_persists_latest_json(self) -> None:
         ranked = rank_articles([article()], {"official-src": source()}, top=1, now=NOW)
 
@@ -103,6 +138,10 @@ class StoryRankingTests(unittest.TestCase):
 
         self.assertEqual(payload["stories"][0]["article_id"], 1)
         self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["filter_policy"], "strict_speech_conversation_ai")
+        self.assertEqual(payload["eligible_count"], 1)
+        self.assertEqual(payload["filtered_out_count"], 0)
+        self.assertTrue(payload["stories"][0]["claims"][0]["citations"])
 
     def test_ranking_cli_rejects_negative_top(self) -> None:
         from crawling_agent.ranking.__main__ import main
@@ -135,6 +174,7 @@ class StoryRankingTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["filter_policy"], "strict_speech_conversation_ai")
         repository.list_articles.assert_called_once()
 
 

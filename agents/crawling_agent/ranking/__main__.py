@@ -29,7 +29,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     ranked = rank_articles(articles, sources_by_id, top=args.top)
     write_ranked_stories(ranked, Path(args.output))
-    print(f"Ranked stories written: output={args.output}, count={len(ranked)}")
+    print(
+        "Ranked stories written: "
+        f"output={args.output}, count={len(ranked)}, filtered_out={ranked.filtered_out_count}"
+    )
     return 0
 
 

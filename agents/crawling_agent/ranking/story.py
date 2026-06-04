@@ -57,6 +57,7 @@ class RankedStory:
     total_score: float
     scores: dict[str, float]
     reasons: list[str]
+    claims: list[dict[str, Any]]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,7 +68,26 @@ class RankedStory:
             "total_score": self.total_score,
             "scores": self.scores,
             "reasons": self.reasons,
+            "claims": self.claims,
         }
+
+
+@dataclass(frozen=True)
+class RankedStorySet:
+    stories: list[RankedStory]
+    input_count: int
+    eligible_count: int
+    filtered_out_count: int
+    filter_policy: str = "strict_speech_conversation_ai"
+
+    def __len__(self) -> int:
+        return len(self.stories)
+
+    def __iter__(self):
+        return iter(self.stories)
+
+    def __getitem__(self, index: int) -> RankedStory:
+        return self.stories[index]
 
 
 def score_article(article: dict[str, Any], source: dict[str, Any] | None, *, now: datetime | None = None) -> RankedStory:
@@ -89,8 +109,16 @@ def rank_articles(
     *,
     top: int = 3,
     now: datetime | None = None,
-) -> list[RankedStory]:
-    scored = [score_article(article, sources_by_id.get(str(article.get("source_id"))), now=now) for article in articles]
+) -> RankedStorySet:
+    eligible_articles = [
+        article
+        for article in articles
+        if is_speech_conversation_relevant(article) and _claim_candidates(article)
+    ]
+    scored = [
+        score_article(article, sources_by_id.get(str(article.get("source_id"))), now=now)
+        for article in eligible_articles
+    ]
     candidates = sorted(scored, key=lambda story: story.total_score, reverse=True)
     selected: list[RankedStory] = []
     for candidate in candidates:
@@ -100,16 +128,25 @@ def rank_articles(
         selected.append(_ranked_story(candidate.to_dict(), scores))
         selected.sort(key=lambda story: story.total_score, reverse=True)
         selected = selected[:top]
-    return selected
+    return RankedStorySet(
+        stories=selected,
+        input_count=len(articles),
+        eligible_count=len(eligible_articles),
+        filtered_out_count=len(articles) - len(eligible_articles),
+    )
 
 
-def write_ranked_stories(stories: list[RankedStory], output_path: str | Path) -> None:
+def write_ranked_stories(ranked: RankedStorySet, output_path: str | Path) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "schema_version": "1",
-        "count": len(stories),
-        "stories": [story.to_dict() for story in stories],
+        "filter_policy": ranked.filter_policy,
+        "input_count": ranked.input_count,
+        "eligible_count": ranked.eligible_count,
+        "filtered_out_count": ranked.filtered_out_count,
+        "count": len(ranked.stories),
+        "stories": [story.to_dict() for story in ranked.stories],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -125,7 +162,67 @@ def _ranked_story(article: dict[str, Any], scores: dict[str, float]) -> RankedSt
         total_score=round(total * 100, 2),
         scores=rounded_scores,
         reasons=_reasons(rounded_scores),
+        claims=_claim_candidates(article),
     )
+
+
+def _claim_candidates(article: dict[str, Any]) -> list[dict[str, Any]]:
+    existing_claims = article.get("claims")
+    if isinstance(existing_claims, list) and _all_claims_have_citations(existing_claims):
+        return existing_claims
+
+    citation = _citation(article)
+    if citation is None:
+        return []
+
+    claim_texts = [
+        str(article.get("title") or "").strip(),
+        str(article.get("summary") or "").strip(),
+    ]
+    claims: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for claim_text in claim_texts:
+        if not claim_text or claim_text.lower() in seen:
+            continue
+        seen.add(claim_text.lower())
+        claims.append(
+            {
+                "claim_id": f"claim_{len(claims) + 1}",
+                "text": claim_text,
+                "citations": [citation],
+            }
+        )
+    return claims
+
+
+def _citation(article: dict[str, Any]) -> dict[str, str] | None:
+    url = str(article.get("url") or "").strip()
+    source_id = str(article.get("source_id") or "").strip()
+    title = str(article.get("title") or "").strip()
+    if not url or not source_id or not title:
+        return None
+
+    citation = {
+        "url": url,
+        "source_id": source_id,
+        "title": title,
+    }
+    published_at = str(article.get("published_at") or "").strip()
+    if published_at:
+        citation["published_at"] = published_at
+    return citation
+
+
+def _all_claims_have_citations(claims: list[Any]) -> bool:
+    for claim in claims:
+        if not isinstance(claim, dict):
+            return False
+        citations = claim.get("citations")
+        if not isinstance(citations, list) or not citations:
+            return False
+        if any(not isinstance(citation, dict) or not citation.get("url") for citation in citations):
+            return False
+    return True
 
 
 def _recency_score(article: dict[str, Any], now: datetime) -> float:
@@ -150,14 +247,23 @@ def _evidence_availability_score(article: dict[str, Any], metadata: dict[str, An
 
 
 def _relevance_score(article: dict[str, Any]) -> float:
-    text = " ".join(
-        str(article.get(key) or "")
-        for key in ("title", "summary", "content_text")
-    ).lower()
+    text = _article_text(article)
     speech_hits = sum(1 for keyword in SPEECH_KEYWORDS if keyword in text)
     conversation_hits = sum(1 for keyword in CONVERSATION_KEYWORDS if keyword in text)
     score = min(1.0, (speech_hits * 0.22) + (conversation_hits * 0.18))
     return score if score > 0 else 0.1
+
+
+def is_speech_conversation_relevant(article: dict[str, Any]) -> bool:
+    text = _article_text(article)
+    return any(keyword in text for keyword in SPEECH_KEYWORDS | CONVERSATION_KEYWORDS)
+
+
+def _article_text(article: dict[str, Any]) -> str:
+    return " ".join(
+        str(article.get(key) or "")
+        for key in ("title", "summary", "content_text")
+    ).lower()
 
 
 def _novelty_score(title: str, selected_titles: list[str]) -> float:
