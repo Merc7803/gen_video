@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:scene-plan",
+  "title": "ScenePlan v1",
+  "description": "MVP render-ready scene plan for a 9:16 Speech AI / Conversational AI Shorts video.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "description": "Major schema version for this payload."
+    },
+    "scene_plan_id": {
+      "type": "string",
+      "description": "Stable identifier for the scene plan.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "script_id": {
+      "type": "string",
+      "description": "ScriptDraft identifier used to create this scene plan.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "video_format": {
+      "$ref": "#/$defs/video_format"
+    },
+    "scenes": {
+      "type": "array",
+      "description": "Ordered scenes for the MVP Shorts timeline.",
+      "items": {
+        "$ref": "#/$defs/scene"
+      },
+      "minItems": 1,
+      "maxItems": 12
+    }
+  },
+  "required": [
+    "schema_version",
+    "scene_plan_id",
+    "script_id",
+    "video_format",
+    "scenes"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "video_format": {
+      "type": "object",
+      "properties": {
+        "aspect_ratio": {
+          "const": "9:16",
+          "description": "MVP output aspect ratio."
+        },
+        "width": {
+          "const": 1080,
+          "description": "MVP output width in pixels."
+        },
+        "height": {
+          "const": 1920,
+          "description": "MVP output height in pixels."
+        },
+        "fps": {
+          "const": 30,
+          "description": "MVP output frames per second."
+        }
+      },
+      "required": ["aspect_ratio", "width", "height", "fps"],
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "object",
+      "properties": {
+        "scene_id": {
+          "type": "string",
+          "description": "Stable identifier for this scene.",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "section_id": {
+          "type": "string",
+          "description": "ScriptDraft section identifier represented by this scene.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "start_sec": {
+          "type": "number",
+          "description": "Scene start time in seconds.",
+          "minimum": 0
+        },
+        "end_sec": {
+          "type": "number",
+          "description": "Scene end time in seconds.",
+          "exclusiveMinimum": 0
+        },
+        "visual_type": {
+          "type": "string",
+          "description": "MVP visual template for this scene.",
+          "enum": [
+            "hook_card",
+            "headline_card",
+            "article_source_card",
+            "outro_card"
+          ]
+        },
+        "on_screen_text": {
+          "type": "array",
+          "description": "Short text blocks shown on screen.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "subtitle_text": {
+          "type": "string",
+          "description": "Subtitle text for this scene.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "subtitle_mode": {
+          "const": "burned_in",
+          "description": "MVP subtitle rendering mode."
+        },
+        "asset_refs": {
+          "type": "array",
+          "description": "Optional asset references for this scene.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "uniqueItems": true
+        },
+        "claims_ref": {
+          "type": "array",
+          "description": "Claim identifiers used by factual narration in this scene.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "uniqueItems": true
+        },
+        "source_card": {
+          "description": "Source card for factual scenes, or null for non-factual hook/outro scenes.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/source_card"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "scene_id",
+        "section_id",
+        "start_sec",
+        "end_sec",
+        "visual_type",
+        "on_screen_text",
+        "subtitle_text",
+        "subtitle_mode",
+        "asset_refs",
+        "claims_ref",
+        "source_card"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "claims_ref": {
+                "minItems": 1
+              }
+            },
+            "required": ["claims_ref"]
+          },
+          "then": {
+            "properties": {
+              "source_card": {
+                "$ref": "#/$defs/source_card"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "source_card": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Short source label shown on screen.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "url": {
+          "type": "string",
+          "description": "HTTPS source URL.",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "source_id": {
+          "type": "string",
+          "description": "Source identifier from the ranked story citation.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "description": "Source title used for review and metadata.",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": ["label", "url", "source_id", "title"],
+      "additionalProperties": false
+    }
+  }
+}
