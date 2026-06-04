@@ -1,27 +1,27 @@
 import type {DailyTechNewsShortProps} from "./types";
 
 export const DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS: DailyTechNewsShortProps = {
-  title: "Daily Tech News Short",
+  title: "Bản tin AI hằng ngày",
   subtitleCues: [
     {
       startFrame: 24,
       durationInFrames: 120,
-      text: "3 tin Speech AI va Conversational AI dang chu y hom nay.",
+      text: "3 tin Speech AI và Conversational AI đáng chú ý hôm nay.",
     },
     {
       startFrame: 240,
       durationInFrames: 180,
-      text: "Speech AI dang cai thien do tu nhien va toc do phan hoi.",
+      text: "Speech AI đang cải thiện độ tự nhiên và tốc độ phản hồi.",
     },
     {
       startFrame: 840,
       durationInFrames: 180,
-      text: "Conversational AI dang tien toi cac workflow co ngu canh.",
+      text: "Conversational AI đang tiến tới các workflow có ngữ cảnh.",
     },
     {
       startFrame: 1440,
       durationInFrames: 150,
-      text: "Tom tat nhanh: render MVP da san sang noi voi scene plan.",
+      text: "Tóm tắt nhanh: bản render MVP đã sẵn sàng nối với scene plan.",
     },
   ],
   scenes: [
@@ -29,17 +29,17 @@ export const DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS: DailyTechNewsShortProps = {
       id: "hook",
       startFrame: 0,
       durationInFrames: 180,
-      headline: "AI Voice News",
-      body: "3 tin Speech AI va Conversational AI dang chu y hom nay.",
+      headline: "Bản tin AI giọng nói",
+      body: "3 tin Speech AI và Conversational AI đáng chú ý hôm nay.",
     },
     {
       id: "story_01",
       startFrame: 180,
       durationInFrames: 600,
       headline: "Speech AI",
-      body: "Cac mo hinh giong noi moi dang cai thien do tu nhien va toc do phan hoi.",
+      body: "Các mô hình giọng nói mới đang cải thiện độ tự nhiên và tốc độ phản hồi.",
       sourceCard: {
-        label: "Nguon: ranked stories",
+        label: "Nguồn: ranked stories",
         url: "local://data/ranked-stories/latest.json",
       },
     },
@@ -48,9 +48,9 @@ export const DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS: DailyTechNewsShortProps = {
       startFrame: 780,
       durationInFrames: 600,
       headline: "Conversational AI",
-      body: "Tro ly hoi thoai dang chuyen tu hoi dap don gian sang workflow co ngu canh.",
+      body: "Trợ lý hội thoại đang chuyển từ hỏi đáp đơn giản sang workflow có ngữ cảnh.",
       sourceCard: {
-        label: "Nguon: ranked stories",
+        label: "Nguồn: ranked stories",
         url: "local://data/ranked-stories/latest.json",
       },
     },
@@ -58,8 +58,8 @@ export const DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS: DailyTechNewsShortProps = {
       id: "outro",
       startFrame: 1380,
       durationInFrames: 420,
-      headline: "Tom tat nhanh",
-      body: "MVP render bang Remotion, san sang noi voi scene plan that o buoc tiep theo.",
+      headline: "Tóm tắt nhanh",
+      body: "MVP render bằng Remotion, sẵn sàng nối với scene plan thật ở bước tiếp theo.",
     },
   ],
 };
