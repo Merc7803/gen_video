@@ -1,50 +1,12 @@
 import {AbsoluteFill, Sequence, interpolate, useCurrentFrame} from "remotion";
-import type {DemoScene} from "./types";
-
-const demoScenes: DemoScene[] = [
-  {
-    id: "hook",
-    startFrame: 0,
-    durationInFrames: 180,
-    headline: "AI Voice News",
-    body: "3 tin Speech AI và Conversational AI đáng chú ý hôm nay.",
-  },
-  {
-    id: "story_01",
-    startFrame: 180,
-    durationInFrames: 600,
-    headline: "Speech AI",
-    body: "Các mô hình giọng nói mới đang cải thiện độ tự nhiên và tốc độ phản hồi.",
-    sourceCard: {
-      label: "Nguồn: ranked stories",
-      url: "local://data/ranked-stories/latest.json",
-    },
-  },
-  {
-    id: "story_02",
-    startFrame: 780,
-    durationInFrames: 600,
-    headline: "Conversational AI",
-    body: "Trợ lý hội thoại đang chuyển từ hỏi đáp đơn giản sang workflow có ngữ cảnh.",
-    sourceCard: {
-      label: "Nguồn: ranked stories",
-      url: "local://data/ranked-stories/latest.json",
-    },
-  },
-  {
-    id: "outro",
-    startFrame: 1380,
-    durationInFrames: 420,
-    headline: "Tóm tắt nhanh",
-    body: "MVP render bằng Remotion, sẵn sàng nối với scene plan thật ở bước tiếp theo.",
-  },
-];
+import type {DailyTechNewsScene, DailyTechNewsShortProps} from "./types";
 
 type SceneCardProps = {
-  scene: DemoScene;
+  scene: DailyTechNewsScene;
+  title: string;
 };
 
-const SceneCard = ({scene}: SceneCardProps) => {
+const SceneCard = ({scene, title}: SceneCardProps) => {
   const frame = useCurrentFrame();
   const opacity = interpolate(frame, [0, 24], [0, 1], {
     extrapolateLeft: "clamp",
@@ -81,7 +43,7 @@ const SceneCard = ({scene}: SceneCardProps) => {
             textTransform: "uppercase",
           }}
         >
-          Daily Tech News Short
+          {title}
         </div>
         <h1
           style={{
@@ -122,17 +84,17 @@ const SceneCard = ({scene}: SceneCardProps) => {
   );
 };
 
-export const DailyTechNewsShort = () => {
+export const DailyTechNewsShort = ({title, scenes}: DailyTechNewsShortProps) => {
   return (
     <AbsoluteFill style={{backgroundColor: "#08111f"}}>
-      {demoScenes.map((scene) => (
+      {scenes.map((scene) => (
         <Sequence
           durationInFrames={scene.durationInFrames}
           from={scene.startFrame}
           key={scene.id}
           name={scene.id}
         >
-          <SceneCard scene={scene} />
+          <SceneCard scene={scene} title={title} />
         </Sequence>
       ))}
     </AbsoluteFill>

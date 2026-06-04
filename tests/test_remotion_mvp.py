@@ -44,6 +44,23 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("interpolate(frame, [0, 24], [32, 0]", composition_source)
         self.assertNotIn("[scene.startFrame, scene.startFrame + 24]", composition_source)
 
+    def test_daily_tech_news_short_uses_default_props_skeleton(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+
+        default_scenes_source = (render_root / "defaultScenes.ts").read_text(encoding="utf-8")
+        root_source = (render_root / "Root.tsx").read_text(encoding="utf-8")
+        composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS", default_scenes_source)
+        self.assertIn("DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES", default_scenes_source)
+        self.assertIn("defaultProps={DEFAULT_DAILY_TECH_NEWS_SHORT_PROPS}", root_source)
+        self.assertIn(
+            "durationInFrames={DAILY_TECH_NEWS_SHORT_DURATION_IN_FRAMES}",
+            root_source,
+        )
+        self.assertIn("DailyTechNewsShortProps", composition_source)
+        self.assertNotIn("const demoScenes", composition_source)
+
     def test_readme_marks_remotion_engine_done(self) -> None:
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 
@@ -61,6 +78,11 @@ class RemotionMvpTests(unittest.TestCase):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("- [x] Chọn backend encode: FFmpeg", readme)
+
+    def test_readme_marks_daily_tech_news_short_composition_done(self) -> None:
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("- [x] Tạo composition `DailyTechNewsShort`", readme)
 
 
 if __name__ == "__main__":
