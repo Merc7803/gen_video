@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class RemotionMvpTests(unittest.TestCase):
+    def test_package_declares_remotion_scripts_and_dependencies(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+
+        scripts = package_json["scripts"]
+        self.assertEqual("remotion studio render/remotion/index.ts", scripts["render:preview"])
+        self.assertIn("DailyTechNewsShort", scripts["render:video"])
+
+        dependencies = package_json["dependencies"]
+        self.assertIn("remotion", dependencies)
+        self.assertIn("@remotion/cli", dependencies)
+        self.assertIn("react", dependencies)
+        self.assertIn("react-dom", dependencies)
+
+    def test_remotion_entrypoint_and_composition_exist(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+
+        self.assertTrue((render_root / "index.ts").is_file())
+        self.assertTrue((render_root / "Root.tsx").is_file())
+        self.assertTrue((render_root / "DailyTechNewsShort.tsx").is_file())
+
+        root_source = (render_root / "Root.tsx").read_text(encoding="utf-8")
+        self.assertIn('id="DailyTechNewsShort"', root_source)
+        self.assertIn("width={1080}", root_source)
+        self.assertIn("height={1920}", root_source)
+        self.assertIn("fps={30}", root_source)
+
+    def test_readme_marks_remotion_engine_done(self) -> None:
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("- [x] Chọn core render engine: Remotion", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()

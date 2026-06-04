@@ -685,7 +685,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 ### TODO cho render
 
-- [ ] Chọn core render engine: Remotion
+- [x] Chọn core render engine: Remotion
 
 - [ ] Chọn backend encode: FFmpeg
 
@@ -856,7 +856,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
 5. **Render**
 
-   - [ ] Chọn core render engine: Remotion
+   - [x] Chọn core render engine: Remotion
 
    - [ ] Chọn backend encode: FFmpeg
 
