@@ -35,10 +35,32 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("height={1920}", root_source)
         self.assertIn("fps={30}", root_source)
 
+    def test_scene_fade_uses_sequence_relative_frames(self) -> None:
+        composition_source = (
+            PROJECT_ROOT / "render" / "remotion" / "DailyTechNewsShort.tsx"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("interpolate(frame, [0, 24], [0, 1]", composition_source)
+        self.assertIn("interpolate(frame, [0, 24], [32, 0]", composition_source)
+        self.assertNotIn("[scene.startFrame, scene.startFrame + 24]", composition_source)
+
     def test_readme_marks_remotion_engine_done(self) -> None:
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("- [x] Chọn core render engine: Remotion", readme)
+
+    def test_package_declares_ffmpeg_encode_backend(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+
+        scripts = package_json["scripts"]
+        self.assertEqual("remotion compositions render/remotion/index.ts", scripts["render:check"])
+        self.assertIn("--codec=h264", scripts["render:video"])
+        self.assertIn("data/renders/daily-tech-news-short.mp4", scripts["render:video"])
+
+    def test_readme_marks_ffmpeg_backend_done(self) -> None:
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("- [x] Chọn backend encode: FFmpeg", readme)
 
 
 if __name__ == "__main__":

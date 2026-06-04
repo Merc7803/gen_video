@@ -687,7 +687,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [x] Chọn core render engine: Remotion
 
-- [ ] Chọn backend encode: FFmpeg
+- [x] Chọn backend encode: FFmpeg
 
 - [ ] Tạo composition `DailyTechNewsShort`
 
@@ -858,7 +858,10 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Chọn core render engine: Remotion
 
-   - [ ] Chọn backend encode: FFmpeg
+   - [x] Chọn backend encode: FFmpeg
+
+   MVP dùng Remotion để dựng composition và dùng FFmpeg làm backend encode MP4 qua lệnh `npm run render:video`.
+   Có thể kiểm tra composition/render backend trước bằng `npm run render:check`.
 
    - [ ] Tạo composition `DailyTechNewsShort`
 

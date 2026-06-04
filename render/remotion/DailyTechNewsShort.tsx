@@ -46,11 +46,11 @@ type SceneCardProps = {
 
 const SceneCard = ({scene}: SceneCardProps) => {
   const frame = useCurrentFrame();
-  const opacity = interpolate(frame, [scene.startFrame, scene.startFrame + 24], [0, 1], {
+  const opacity = interpolate(frame, [0, 24], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const translateY = interpolate(frame, [scene.startFrame, scene.startFrame + 24], [32, 0], {
+  const translateY = interpolate(frame, [0, 24], [32, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
