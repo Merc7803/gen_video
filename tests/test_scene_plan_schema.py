@@ -132,6 +132,18 @@ class ScenePlanSchemaTests(unittest.TestCase):
 
         self.assert_invalid(payload)
 
+    def test_rejects_claim_scene_with_incomplete_source_card(self) -> None:
+        payload = valid_scene_plan()
+        del payload["scenes"][1]["source_card"]["url"]
+
+        self.assert_invalid(payload)
+
+    def test_rejects_claim_scene_with_non_https_source_card_url(self) -> None:
+        payload = valid_scene_plan()
+        payload["scenes"][1]["source_card"]["url"] = "http://example.com/story"
+
+        self.assert_invalid(payload)
+
     def test_rejects_scene_without_source_card_property(self) -> None:
         payload = valid_scene_plan()
         del payload["scenes"][1]["source_card"]

@@ -639,7 +639,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Thiết kế subtitle segmentation rules
 
-- [ ] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
+- [x] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
 
 - [ ] Tạo template motion và typography cho Shorts
 
@@ -840,7 +840,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Chốt format video 9:16 mặc định
 
-   - [ ] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
+   - [x] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
 
 4. **Voice và subtitle**
 

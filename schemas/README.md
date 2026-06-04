@@ -36,3 +36,5 @@ Schema nghiệp vụ hiện có:
 - `schemas/v1/scene-plan.schema.json`: kế hoạch scene MVP cho video Shorts 9:16,
   gồm timeline, visual type, subtitle, asset refs và source card cho scene có claim.
   Format mặc định được dùng lại trong runtime tại `pipelines/video_format.py`.
+  Scene có `claims_ref[]` không rỗng phải có `source_card`; hook/outro không
+  dùng claim được phép đặt `source_card` là `null`.
