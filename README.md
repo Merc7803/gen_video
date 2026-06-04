@@ -709,7 +709,7 @@ venv\Scripts\pre-commit.exe run --all-files
 
 - [ ] Thiết kế `QAReport` schema
 
-- [ ] Kiểm tra video duration trong ngưỡng mục tiêu
+- [x] Kiểm tra video duration trong ngưỡng mục tiêu
 
 - [ ] Kiểm tra subtitle overflow
 
@@ -873,7 +873,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
 6. **Demo command**
 
-   - [ ] Kiểm tra video duration trong ngưỡng mục tiêu
+   - [x] Kiểm tra video duration trong ngưỡng mục tiêu
 
    - [ ] Kiểm tra claim nào không có citation
 

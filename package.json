@@ -9,7 +9,8 @@
     "render:preview": "remotion studio render/remotion/index.ts",
     "render:check": "remotion compositions render/remotion/index.ts",
     "render:video": "remotion render render/remotion/index.ts DailyTechNewsShort data/renders/daily-tech-news-short.mp4 --codec=h264",
-    "render:export": "node scripts/export-mvp-render.mjs"
+    "render:export": "node scripts/export-mvp-render.mjs",
+    "render:check-duration": "node scripts/check-render-duration.mjs"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.0",

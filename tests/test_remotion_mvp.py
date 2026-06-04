@@ -174,5 +174,28 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON", readme)
 
 
+    def test_mvp_render_duration_check_uses_ffprobe_target_range(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        duration_script = PROJECT_ROOT / "scripts" / "check-render-duration.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertIn("render:check-duration", package_json["scripts"])
+        self.assertEqual(
+            "node scripts/check-render-duration.mjs",
+            package_json["scripts"]["render:check-duration"],
+        )
+        self.assertTrue(duration_script.is_file())
+
+        script_source = duration_script.read_text(encoding="utf-8")
+        self.assertIn("ffprobe", script_source)
+        self.assertIn("@remotion", script_source)
+        self.assertIn("result.error", script_source)
+        self.assertIn("MIN_DURATION_SECONDS = 60", script_source)
+        self.assertIn("MAX_DURATION_SECONDS = 90", script_source)
+        self.assertIn("daily-tech-news-short.mp4", script_source)
+        self.assertIn("duration", script_source)
+        self.assertIn("- [x] Kiểm tra video duration trong ngưỡng mục tiêu", readme)
+
+
 if __name__ == "__main__":
     unittest.main()
