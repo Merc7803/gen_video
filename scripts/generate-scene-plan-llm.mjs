@@ -5,8 +5,10 @@ const DEFAULT_INPUT_PATH = "data/script-drafts/latest.json";
 const DEFAULT_OUTPUT_PATH = "data/scene-plans/latest.json";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
-const HOOK_DURATION_SEC = 5;
-const OUTRO_DURATION_SEC = 5;
+const MIN_SCENE_DURATION_SEC = 3;
+const MAX_SCENE_DURATION_SEC = 5;
+const MAX_SCENES = 12;
+const MAX_SUBTITLE_TEXT_LENGTH = 120;
 const VIDEO_FORMAT = {
   aspect_ratio: "9:16",
   width: 1080,
@@ -53,6 +55,54 @@ const readJson = (filePath) => JSON.parse(readFileSync(path.resolve(filePath), "
 
 const cleanText = (value, maxLength = 500) =>
   typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, maxLength) : "";
+
+const normalizeForMatch = (value) => cleanText(value, 2000).toLowerCase();
+
+const splitByWords = (value, maxLength) => {
+  const words = cleanText(value, 2000).split(/\s+/).filter(Boolean);
+  const chunks = [];
+  let current = "";
+
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (next.length > maxLength && current) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+};
+
+const splitNarrationSegments = (value, maxLength = MAX_SUBTITLE_TEXT_LENGTH) => {
+  const text = cleanText(value, 2000);
+  if (!text) {
+    return [];
+  }
+
+  const sentences = text
+    .split(/(?<=[.!?。！？])\s+/u)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+  const segments = [];
+
+  for (const sentence of sentences.length > 0 ? sentences : [text]) {
+    if (/^\[[\d,\s]+\]$/.test(sentence) && segments.length > 0) {
+      segments[segments.length - 1] = `${segments.at(-1)} ${sentence}`;
+    } else if (sentence.length <= maxLength) {
+      segments.push(sentence);
+    } else {
+      segments.push(...splitByWords(sentence, maxLength));
+    }
+  }
+
+  return segments.length > 0 ? segments : [text];
+};
 
 const normalizeUrl = (value) => {
   if (typeof value !== "string") {
@@ -109,6 +159,9 @@ const buildPrompt = () =>
     "Do not add factual claims, sources, numbers, timelines, or context that are not already in the ScriptDraft.",
     "Every factual scene must reference only claims_ref values from the matching ScriptDraft section.",
     "Every factual scene that uses claims_ref must use the source card implied by that section citation.",
+    "Split long narration into multiple micro-scenes. Each factual scene subtitle_text must be one sentence or one compact phrase copied exactly from the matching ScriptDraft section.",
+    "Aim for 3 to 5 seconds per scene and avoid subtitle_text longer than 120 characters.",
+    `Return no more than ${MAX_SCENES} scenes including hook and outro.`,
     "Use Vietnamese with tone marks for on_screen_text and subtitle_text.",
     "Return strict JSON only, with a top-level scenes array or a ScenePlan object.",
   ].join(" ");
@@ -162,6 +215,18 @@ const findSuggestion = (suggestions, sectionId, fallbackIndex = -1) => {
   }
 
   return fallbackIndex >= 0 ? suggestions[fallbackIndex] : null;
+};
+
+const findSuggestions = (suggestions, sectionId) =>
+  suggestions.filter((scene) => cleanText(scene?.section_id, 120) === sectionId);
+
+const isSubtitleAllowedForSection = (suggestion, section) => {
+  const subtitle = normalizeForMatch(suggestion?.subtitle_text);
+  if (!subtitle) {
+    return false;
+  }
+
+  return normalizeForMatch(section.narration).includes(subtitle);
 };
 
 const collectScriptDraftPolicy = (scriptDraft) => {
@@ -226,11 +291,30 @@ const safeTargetDuration = (scriptDraft) => {
   return Number.isFinite(targetDurationSec) && targetDurationSec >= 30 ? targetDurationSec : 60;
 };
 
+const sceneDurationFor = (targetDurationSec, sceneCount) =>
+  Math.max(
+    MIN_SCENE_DURATION_SEC,
+    Math.min(MAX_SCENE_DURATION_SEC, targetDurationSec / Math.max(sceneCount, 1)),
+  );
+
+const withSequentialTiming = (scenes, targetDurationSec) => {
+  const durationSec = sceneDurationFor(targetDurationSec, scenes.length);
+  return scenes.map((scene, index) => {
+    const startSec = durationSec * index;
+    const endSec = startSec + durationSec;
+    return {
+      ...scene,
+      start_sec: Number(startSec.toFixed(3)),
+      end_sec: Number(endSec.toFixed(3)),
+    };
+  });
+};
+
 const toHookScene = (scriptDraft, suggestion) => ({
   scene_id: "scene_1",
   section_id: "hook",
   start_sec: 0,
-  end_sec: HOOK_DURATION_SEC,
+  end_sec: MAX_SCENE_DURATION_SEC,
   visual_type: "hook_card",
   on_screen_text: toTextArray(suggestion?.on_screen_text, "Bản tin AI giọng nói"),
   subtitle_text: trimText(suggestion?.subtitle_text, trimText(scriptDraft.hook, "Ba tin AI giọng nói đáng chú ý hôm nay.", 500), 500),
@@ -240,20 +324,32 @@ const toHookScene = (scriptDraft, suggestion) => ({
   source_card: null,
 });
 
-const toFactualScene = (section, suggestion, index, startSec, endSec) => {
+const claimsRefForScene = (section, suggestion) => {
+  const sectionClaims = normalizeClaimsRef(section);
+  const suggestedClaims = Array.isArray(suggestion?.claims_ref)
+    ? suggestion.claims_ref.map((claimId) => cleanText(claimId, 120)).filter(Boolean)
+    : [];
+
+  return suggestedClaims.length > 0 ? suggestedClaims : sectionClaims;
+};
+
+const toFactualScene = (section, suggestion, index) => {
   const citation = firstCitationFor(section);
+  const subtitle = isSubtitleAllowedForSection(suggestion, section)
+    ? cleanText(suggestion.subtitle_text, 500)
+    : trimText(section.narration, `Tin AI ${index + 1}.`, 500);
 
   return {
     scene_id: `scene_${index + 2}`,
     section_id: trimText(section.section_id, `section_${index + 1}`, 120),
-    start_sec: startSec,
-    end_sec: endSec,
+    start_sec: 0,
+    end_sec: MAX_SCENE_DURATION_SEC,
     visual_type: "article_source_card",
     on_screen_text: toTextArray(suggestion?.on_screen_text, trimText(section.headline, `Tin AI ${index + 1}`, 120)),
-    subtitle_text: trimText(section.narration, `Tin AI ${index + 1}.`, 500),
+    subtitle_text: subtitle,
     subtitle_mode: "burned_in",
     asset_refs: Array.isArray(suggestion?.asset_refs) ? suggestion.asset_refs.map((item) => cleanText(item, 300)).filter(Boolean) : [],
-    claims_ref: normalizeClaimsRef(section),
+    claims_ref: claimsRefForScene(section, suggestion),
     source_card: toSourceCard(citation),
   };
 };
@@ -261,8 +357,8 @@ const toFactualScene = (section, suggestion, index, startSec, endSec) => {
 const toOutroScene = (scriptDraft, suggestion, sceneNumber, startSec, endSec) => ({
   scene_id: `scene_${sceneNumber}`,
   section_id: "outro",
-  start_sec: startSec,
-  end_sec: endSec,
+  start_sec: 0,
+  end_sec: MAX_SCENE_DURATION_SEC,
   visual_type: "outro_card",
   on_screen_text: toTextArray(suggestion?.on_screen_text, "Tóm tắt nhanh"),
   subtitle_text: trimText(suggestion?.subtitle_text, trimText(scriptDraft.closing, "Đó là những điểm chính của bản tin hôm nay.", 500), 500),
@@ -278,8 +374,8 @@ const validateScenePlanContract = (scenePlan) => {
   if (scenePlan.schema_version !== "1") {
     errors.push("ScenePlan schema_version must be 1");
   }
-  if (!Array.isArray(scenePlan.scenes) || scenePlan.scenes.length === 0 || scenePlan.scenes.length > 12) {
-    errors.push("ScenePlan must contain between 1 and 12 scenes");
+  if (!Array.isArray(scenePlan.scenes) || scenePlan.scenes.length === 0 || scenePlan.scenes.length > MAX_SCENES) {
+    errors.push(`ScenePlan must contain between 1 and ${MAX_SCENES} scenes`);
   }
 
   for (const scene of scenePlan.scenes || []) {
@@ -307,31 +403,47 @@ const buildScenePlan = (scriptDraft, llmValue) => {
   if (policy.sections.length === 0) {
     throw new Error("ScriptDraft has no sections");
   }
-  if (policy.sections.length + 2 > 12) {
-    throw new Error("ScenePlan would exceed the 12 scene MVP limit");
-  }
-
   const targetDurationSec = safeTargetDuration(scriptDraft);
-  const factualDurationSec = (targetDurationSec - HOOK_DURATION_SEC - OUTRO_DURATION_SEC) / policy.sections.length;
   const hookSuggestion = findSuggestion(suggestions, "hook") || suggestions.find((scene) => scene?.visual_type === "hook_card");
   const outroSuggestion = findSuggestion(suggestions, "outro") || suggestions.find((scene) => scene?.visual_type === "outro_card");
   const scenes = [toHookScene(scriptDraft, hookSuggestion)];
 
-  policy.sections.forEach((section, index) => {
-    const startSec = HOOK_DURATION_SEC + factualDurationSec * index;
-    const endSec = startSec + factualDurationSec;
-    const suggestion = findSuggestion(suggestions, section.section_id);
-    scenes.push(toFactualScene(section, suggestion, index, startSec, endSec));
+  let factualSceneIndex = 0;
+  const maxFactualScenes = MAX_SCENES - 2;
+  policy.sections.forEach((section) => {
+    const sectionSuggestions = findSuggestions(suggestions, section.section_id)
+      .filter((suggestion) => isSubtitleAllowedForSection(suggestion, section));
+    const fallbackSuggestion = findSuggestion(suggestions, section.section_id);
+    const narrationSegments = splitNarrationSegments(section.narration);
+    const acceptedSuggestions =
+      sectionSuggestions.length <= 1 && narrationSegments.length > sectionSuggestions.length
+        ? narrationSegments.map((subtitleText) => ({
+            ...fallbackSuggestion,
+            section_id: section.section_id,
+            subtitle_text: subtitleText,
+            claims_ref: normalizeClaimsRef(section),
+          }))
+        : sectionSuggestions.length > 0
+          ? sectionSuggestions
+          : [fallbackSuggestion];
+
+    for (const suggestion of acceptedSuggestions) {
+      if (factualSceneIndex >= maxFactualScenes) {
+        break;
+      }
+      scenes.push(toFactualScene(section, suggestion, factualSceneIndex));
+      factualSceneIndex += 1;
+    }
   });
 
-  scenes.push(toOutroScene(scriptDraft, outroSuggestion, scenes.length + 1, targetDurationSec - OUTRO_DURATION_SEC, targetDurationSec));
+  scenes.push(toOutroScene(scriptDraft, outroSuggestion, scenes.length + 1));
 
   const scenePlan = {
     schema_version: "1",
     scene_plan_id: "scene_plan_mvp_v2_latest",
     script_id: trimText(scriptDraft.script_id, "script_mvp_v2_latest", 120),
     video_format: VIDEO_FORMAT,
-    scenes,
+    scenes: withSequentialTiming(scenes, targetDurationSec),
   };
 
   validateScenePlanContract(scenePlan);

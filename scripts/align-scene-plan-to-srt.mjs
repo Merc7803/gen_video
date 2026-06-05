@@ -59,7 +59,9 @@ const parseSrtCues = (srtText) =>
     .split(/\r?\n\r?\n/)
     .filter(Boolean)
     .map((block) => {
-      const timingLine = block.split(/\r?\n/).find((line) => line.includes("-->"));
+      const lines = block.split(/\r?\n/);
+      const timingLineIndex = lines.findIndex((line) => line.includes("-->"));
+      const timingLine = lines[timingLineIndex];
       if (!timingLine) {
         throw new Error("Invalid SRT cue without timing line");
       }
@@ -68,6 +70,10 @@ const parseSrtCues = (srtText) =>
       return {
         startSec: toSeconds(start),
         endSec: toSeconds(end),
+        text: lines
+          .slice(timingLineIndex + 1)
+          .join(" ")
+          .trim(),
       };
     });
 
@@ -110,6 +116,7 @@ const buildCueGroups = (scriptDraft, cues) => {
       sectionId: group.sectionId,
       startSec: groupCues[0].startSec,
       endSec: groupCues.at(-1).endSec,
+      cues: groupCues,
     };
   });
 };
@@ -118,6 +125,11 @@ const alignScenePlan = (scriptDraft, scenePlan, cues) => {
   const cueGroupsBySection = new Map(
     buildCueGroups(scriptDraft, cues).map((group) => [group.sectionId, group]),
   );
+  const sceneCountBySection = scenePlan.scenes.reduce((counts, scene) => {
+    counts.set(scene.section_id, (counts.get(scene.section_id) ?? 0) + 1);
+    return counts;
+  }, new Map());
+  const cueIndexBySection = new Map();
 
   let previousEndSec = 0;
   const scenes = scenePlan.scenes.map((scene, index) => {
@@ -126,8 +138,19 @@ const alignScenePlan = (scriptDraft, scenePlan, cues) => {
       return scene;
     }
 
-    const startSec = index === 0 ? 0 : Math.max(group.startSec, previousEndSec);
-    const endSec = Math.max(group.endSec, startSec + 0.1);
+    const sceneCount = sceneCountBySection.get(scene.section_id) ?? 1;
+    const currentCueIndex = cueIndexBySection.get(scene.section_id) ?? 0;
+    const sceneCues =
+      sceneCount > 1
+        ? [group.cues[Math.min(currentCueIndex, group.cues.length - 1)]]
+        : group.cues.slice(currentCueIndex);
+
+    cueIndexBySection.set(scene.section_id, currentCueIndex + sceneCues.length);
+
+    const firstCue = sceneCues[0] ?? group.cues[0];
+    const lastCue = sceneCues.at(-1) ?? group.cues.at(-1);
+    const startSec = index === 0 ? 0 : Math.max(firstCue.startSec, previousEndSec);
+    const endSec = Math.max(lastCue.endSec, startSec + 0.1);
     previousEndSec = endSec;
 
     return {

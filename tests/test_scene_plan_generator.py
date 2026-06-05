@@ -333,6 +333,183 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         self.assertEqual(["claim_1"], payload["scenes"][1]["claims_ref"])
         self.assertEqual(["claim_2"], payload["scenes"][2]["claims_ref"])
 
+    def test_v2_llm_scene_planner_accepts_guarded_micro_scenes_from_same_section(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        script_draft = script_draft_fixture()
+        script_draft["sections"][0]["narration"] = (
+            "Speech AI có bản cập nhật mới. "
+            "Bản cập nhật cải thiện độ tự nhiên của giọng nói. "
+            "Nó cũng giảm độ trễ phản hồi trong hội thoại."
+        )
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": script_draft["hook"],
+                    "on_screen_text": ["Bản tin AI giọng nói"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Speech AI có bản cập nhật mới.",
+                    "on_screen_text": ["Cập nhật Speech AI"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Bản cập nhật cải thiện độ tự nhiên của giọng nói.",
+                    "on_screen_text": ["Giọng nói tự nhiên hơn"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Nó cũng giảm độ trễ phản hồi trong hội thoại.",
+                    "on_screen_text": ["Phản hồi nhanh hơn"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "section_2",
+                    "subtitle_text": script_draft["sections"][1]["narration"],
+                    "on_screen_text": ["Conversational AI"],
+                    "claims_ref": ["claim_2"],
+                },
+                {
+                    "section_id": "outro",
+                    "subtitle_text": script_draft["closing"],
+                    "on_screen_text": ["Tóm tắt nhanh"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual(6, len(payload["scenes"]))
+        self.assertEqual(
+            [
+                "Speech AI có bản cập nhật mới.",
+                "Bản cập nhật cải thiện độ tự nhiên của giọng nói.",
+                "Nó cũng giảm độ trễ phản hồi trong hội thoại.",
+            ],
+            [scene["subtitle_text"] for scene in payload["scenes"][1:4]],
+        )
+        for scene in payload["scenes"]:
+            duration = scene["end_sec"] - scene["start_sec"]
+            self.assertGreaterEqual(duration, 3)
+            self.assertLessEqual(duration, 5)
+        self.assertEqual(["claim_1"], payload["scenes"][1]["claims_ref"])
+        self.assertEqual(["claim_1"], payload["scenes"][2]["claims_ref"])
+        self.assertEqual(["claim_1"], payload["scenes"][3]["claims_ref"])
+        self.assertEqual("Nguồn: example-source", payload["scenes"][1]["source_card"]["label"])
+
+    def test_v2_llm_scene_planner_splits_long_section_when_llm_returns_one_scene(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        script_draft = script_draft_fixture()
+        script_draft["sections"] = [
+            {
+                "section_id": "section_1",
+                "story_id": "story_1",
+                "headline": "Speech AI có bản cập nhật mới",
+                "narration": (
+                    "Speech AI có bản cập nhật mới. "
+                    "Bản cập nhật cải thiện độ tự nhiên của giọng nói. "
+                    "Nó cũng giảm độ trễ phản hồi trong hội thoại."
+                ),
+                "claims_ref": ["claim_1"],
+                "citations": [
+                    {
+                        "url": "https://example.com/speech-ai-news",
+                        "source_id": "example-source",
+                        "title": "Speech AI update",
+                    }
+                ],
+            }
+        ]
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": script_draft["hook"],
+                    "on_screen_text": ["Bản tin AI giọng nói"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": script_draft["sections"][0]["narration"],
+                    "on_screen_text": ["Speech AI"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "outro",
+                    "subtitle_text": script_draft["closing"],
+                    "on_screen_text": ["Tóm tắt nhanh"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual(5, len(payload["scenes"]))
+        self.assertEqual(
+            [
+                "Speech AI có bản cập nhật mới.",
+                "Bản cập nhật cải thiện độ tự nhiên của giọng nói.",
+                "Nó cũng giảm độ trễ phản hồi trong hội thoại.",
+            ],
+            [scene["subtitle_text"] for scene in payload["scenes"][1:4]],
+        )
+        self.assertTrue(all(scene["section_id"] == "section_1" for scene in payload["scenes"][1:4]))
+        self.assertTrue(all(scene["claims_ref"] == ["claim_1"] for scene in payload["scenes"][1:4]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
 const MAX_STORIES = 1;
 const CONTENT_CHUNK_SIZE = 3000;
+const MAX_SECTION_NARRATION_LENGTH = 160;
 
 const parseArgs = (argv) => {
   const options = {
@@ -68,6 +69,52 @@ const cleanText = (value, maxLength = 4000) =>
 
 const cleanArticleContent = (value) =>
   typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+
+const splitByWords = (value, maxLength) => {
+  const words = cleanText(value, 4000).split(/\s+/).filter(Boolean);
+  const chunks = [];
+  let current = "";
+
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (next.length > maxLength && current) {
+      chunks.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+};
+
+const splitNarrationSegments = (value, maxLength = MAX_SECTION_NARRATION_LENGTH) => {
+  const text = cleanText(value, 4000);
+  if (!text) {
+    return [];
+  }
+
+  const sentences = text
+    .split(/(?<=[.!?。！？])\s+/u)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+  const segments = [];
+
+  for (const sentence of sentences.length > 0 ? sentences : [text]) {
+    if (/^\[[\d,\s]+\]$/.test(sentence) && segments.length > 0) {
+      segments[segments.length - 1] = `${segments.at(-1)} ${sentence}`;
+    } else if (sentence.length <= maxLength) {
+      segments.push(sentence);
+    } else {
+      segments.push(...splitByWords(sentence, maxLength));
+    }
+  }
+
+  return segments.length > 0 ? segments : [text];
+};
 
 const chunkText = (value, chunkSize = CONTENT_CHUNK_SIZE) => {
   const text = cleanArticleContent(value);
@@ -207,6 +254,8 @@ const buildPrompt = () =>
     "Do not add numbers, product names, timelines, conclusions, causes, or background context that are not present in the input.",
     "Every factual claim in narration must be supported by citations[] from the same input story.",
     "Use only claim IDs listed in the input claims array for claims_ref.",
+    "Split the script into short sections: one section should contain one sentence or one compact idea, ideally under 160 characters.",
+    "Do not merge multiple facts into one long section.",
     "Use Vietnamese with tone marks.",
     "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
     "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, and source_links.",
@@ -287,13 +336,12 @@ const normalizeCitationArray = (value) => {
 const normalizeScriptDraft = (value, sourceLockedStories) => {
   const scriptDraft = unwrapScriptDraft(value);
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
-  const normalizedSections = sections.map((section, index) => {
+  const normalizedSections = sections.flatMap((section, index) => {
     const sourceStory = sourceLockedStories[index] || sourceLockedStories[0];
     const claimsRef = normalizeClaimsRef(section, sourceStory);
     const citations = normalizeCitationArray(section.citations);
     const sourceCitations = citationsForClaimIds(claimsRef, sourceStory);
-
-    return {
+    const baseSection = {
       section_id: cleanText(section.section_id, 120) || `section_${index + 1}`,
       story_id: cleanText(section.story_id, 120) || sourceStory?.story_id || `story_${index + 1}`,
       headline: cleanText(section.headline || section.title || sourceStory?.title, 160),
@@ -301,6 +349,17 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
       claims_ref: claimsRef,
       citations: citations.length > 0 ? citations : sourceCitations,
     };
+    const narrationSegments = splitNarrationSegments(baseSection.narration);
+
+    if (narrationSegments.length <= 1) {
+      return [baseSection];
+    }
+
+    return narrationSegments.map((narration, segmentIndex) => ({
+      ...baseSection,
+      section_id: `${baseSection.section_id}_part_${segmentIndex + 1}`,
+      narration,
+    }));
   });
   const sourceLinks = Array.isArray(scriptDraft.source_links)
     ? scriptDraft.source_links

@@ -597,6 +597,113 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assertEqual("chunk_1", stories[0]["content_chunks"][0]["chunk_id"])
         self.assertEqual(9000, sum(len(chunk["text"]) for chunk in stories[0]["content_chunks"]))
 
+    def test_llm_script_writer_splits_long_narration_into_short_source_locked_sections(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "summary": "A speech model update focuses on realtime transcription.",
+                                "content_text": "The article says the model improves realtime transcription for voice AI.",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription for voice AI.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Một cập nhật đáng chú ý về AI giọng nói hôm nay.",
+                        "sections": [
+                            {
+                                "section_id": "section_1",
+                                "story_id": "story_42",
+                                "headline": "Voice AI cải thiện transcription realtime",
+                                "narration": (
+                                    "Bài viết nói mô hình voice AI cải thiện transcription realtime. "
+                                    "Cập nhật này tập trung vào trải nghiệm giọng nói. "
+                                    "Nội dung được giới hạn theo nguồn bài viết."
+                                ),
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/voice-ai",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Voice AI model improves realtime transcription",
+                                    }
+                                ],
+                            }
+                        ],
+                        "closing": "Đó là điểm chính của bản tin AI giọng nói hôm nay.",
+                        "source_links": ["https://example.com/voice-ai"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual(3, len(payload["sections"]))
+        self.assertEqual(
+            [
+                "Bài viết nói mô hình voice AI cải thiện transcription realtime.",
+                "Cập nhật này tập trung vào trải nghiệm giọng nói.",
+                "Nội dung được giới hạn theo nguồn bài viết.",
+            ],
+            [section["narration"] for section in payload["sections"]],
+        )
+        self.assertEqual(["section_1_part_1", "section_1_part_2", "section_1_part_3"], [
+            section["section_id"] for section in payload["sections"]
+        ])
+        self.assertTrue(all(section["claims_ref"] == ["story_42_claim_1"] for section in payload["sections"]))
+
 
 if __name__ == "__main__":
     unittest.main()
