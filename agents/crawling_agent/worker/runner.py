@@ -10,6 +10,7 @@ from typing import Callable, Iterator
 from crawling_agent.config import Settings, load_sources
 from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
+from crawling_agent.ingestion.crawl_window import apply_crawl_window, commit_crawl_window_cursor
 from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
 
 logger = logging.getLogger(__name__)
@@ -182,13 +183,15 @@ class CrawlRunner:
     def _store_candidates(self, repository: Repository, run_id: str, source: Source, candidates: list[ArticleCandidate]) -> tuple[int, int]:
         inserted = 0
         duplicates = 0
+        window = apply_crawl_window(repository, source, candidates)
         with _timer() as elapsed:
-            for candidate in candidates:
+            for candidate in window.candidates:
                 was_inserted, _article_id = repository.insert_article(candidate)
                 if was_inserted:
                     inserted += 1
                 else:
                     duplicates += 1
+        commit_crawl_window_cursor(repository, source, window)
         repository.record_step(
             CrawlStep(
                 run_id=run_id,
@@ -198,7 +201,12 @@ class CrawlRunner:
                 input_count=len(candidates),
                 output_count=inserted,
                 duration_ms=elapsed(),
-                message=f"Inserted {inserted}, duplicated {duplicates}",
+                message=(
+                    f"Inserted {inserted}, duplicated {duplicates}, "
+                    f"skipped_initial_window {window.skipped_initial_window}, "
+                    f"skipped_before_cursor {window.skipped_before_cursor}, "
+                    f"skipped_missing_timestamp {window.skipped_missing_timestamp}"
+                ),
             )
         )
         return inserted, duplicates

@@ -52,6 +52,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_articles_content_hash ON articles(content_
 CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at);
 CREATE INDEX IF NOT EXISTS idx_articles_source_id ON articles(source_id);
 
+CREATE TABLE IF NOT EXISTS source_cursors (
+  source_id TEXT PRIMARY KEY,
+  last_successful_scan_at TEXT NOT NULL,
+  last_seen_published_at TEXT,
+  last_seen_item_id TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (source_id) REFERENCES sources(id)
+);
+
 CREATE TABLE IF NOT EXISTS crawl_runs (
   id TEXT PRIMARY KEY,
   started_at TEXT NOT NULL,

@@ -860,8 +860,7 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    - [x] Chọn backend encode: FFmpeg
 
-   MVP dùng Remotion để dựng composition và dùng FFmpeg làm backend encode MP4 qua lệnh `npm run render:video`.
-   Có thể kiểm tra composition/render backend trước bằng `npm run render:check`.
+   MVP dùng Remotion để dựng composition và dùng FFmpeg làm backend encode MP4 qua lệnh `npm run render:video`. Có thể kiểm tra composition/render backend trước bằng `npm run render:check`.
 
    - [x] Tạo composition `DailyTechNewsShort`
 
@@ -890,3 +889,61 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
    - [x] Kiểm tra claim nào không có citation
 
    - [ ] Tạo end-to-end dry-run command
+
+   ## **MVP v1: lọc dữ liệu đầu vào**
+
+   Mục tiêu của bước này là giảm số bài không liên quan ngay từ đầu pipeline. `crawling_agent`chỉ chịu trách nhiệm lấy candidate thô; các quyết định về thời gian quét, relevance và lưu database được tách thành các bước/agent riêng theo kiến trúc multi-agent.
+
+   **Ingestion Agent**
+
+   - [x] Giới hạn lần crawl đầu tiên chỉ lấy bài trong vòng 7 ngày gần nhất
+
+   - [x] Lưu cursor/checkpoint theo từng source gồm `last_successful_scan_at`, `last_seen_published_at`và `last_seen_item_id` nếu source hỗ trợ
+
+   - [x] Những lần crawl tự động tiếp theo chỉ lấy bài mới hơn cursor của source đó
+
+   - [ ] Thêm cơ chế backfill thủ công khi cần quét lại dữ liệu cũ hơn 7 ngày
+
+   - [x] Ghi log số candidate bị bỏ qua vì quá cũ hoặc đã nằm trước cursor
+
+   **Extraction Agent**
+
+   - [ ] Chuẩn hóa payload rút gọn cho LLM gồm `title`, `summary`, `source_id`, `url`, `published_at` và một đoạn `content_text` ngắn
+
+   - [ ] Giới hạn token gửi sang LLM để kiểm soát chi phí
+
+   **Relevance Filter Agent**
+
+   - [ ] Thêm cấu hình `OPENAI_API_KEY`, model và ngưỡng confidence cho relevance filter
+
+   - [ ] Thiết kế schema `ArticleRelevanceDecision`
+
+   - [ ] Viết prompt phân loại bài viết có thuộc Speech AI / Conversational AI hay không bằng structured JSON
+
+   - [ ] Chỉ pass bài có `is_relevant=true` và `confidence` đạt ngưỡng tối thiểu
+
+   - [ ] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
+
+   **Database / Storage**
+
+   - [ ] Chỉ lưu article chính thức vào database sau khi qua LLM relevance gate
+
+   - [ ] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
+
+   - [ ] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
+
+   **Ranking Agent**
+
+   - [ ] Ranking chỉ nhận các bài đã pass LLM relevance gate
+
+   - [ ] Giữ scoring hiện tại cho recency, source quality, novelty và evidence availability
+
+   - [ ] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
+
+   **Fallback, metrics và test**
+
+   - [ ] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
+
+   - [ ] Thêm metric: input candidates, skipped by crawl window, skipped by cursor, LLM accepted, LLM rejected và acceptance rate
+
+   - [ ] Viết test cho lần crawl đầu giới hạn 7 ngày, lần crawl sau dùng cursor, bài relevant, bài không relevant, lỗi LLM và thiếu API key

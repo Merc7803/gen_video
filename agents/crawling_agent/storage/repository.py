@@ -124,6 +124,52 @@ class Repository:
         except sqlite3.IntegrityError:
             return False, None
 
+    def get_source_cursor(self, source_id: str) -> dict[str, Any] | None:
+        row = self.connection.execute(
+            "SELECT * FROM source_cursors WHERE source_id = ?",
+            (source_id,),
+        ).fetchone()
+        return _row_to_dict(row) if row else None
+
+    def update_source_cursor(
+        self,
+        source_id: str,
+        *,
+        last_successful_scan_at: datetime,
+        last_seen_published_at: datetime | None = None,
+        last_seen_item_id: str | None = None,
+    ) -> None:
+        previous = self.get_source_cursor(source_id)
+        seen_at = _dt(last_seen_published_at)
+        if seen_at is None and previous:
+            seen_at = previous.get("last_seen_published_at")
+        item_id = last_seen_item_id
+        if item_id is None and previous:
+            item_id = previous.get("last_seen_item_id")
+
+        self.connection.execute(
+            """
+            INSERT INTO source_cursors (
+              source_id, last_successful_scan_at, last_seen_published_at,
+              last_seen_item_id, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(source_id) DO UPDATE SET
+              last_successful_scan_at=excluded.last_successful_scan_at,
+              last_seen_published_at=excluded.last_seen_published_at,
+              last_seen_item_id=excluded.last_seen_item_id,
+              updated_at=excluded.updated_at
+            """,
+            (
+                source_id,
+                _dt(last_successful_scan_at),
+                seen_at,
+                item_id,
+                utc_now().isoformat(),
+            ),
+        )
+        self.connection.commit()
+
     def insert_raw_payload(
         self,
         *,

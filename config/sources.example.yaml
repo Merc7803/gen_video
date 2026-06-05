@@ -68,8 +68,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: trade_press
     evidence_policy: verify_important_claims
-    status: active
-    notes: Vietnamese technology feed; filter for AI, speech, and chatbot coverage.
+    status: disabled
+    notes: Temporarily disabled for MVP filtering; Vietnamese technology feed can be re-enabled later.
 
   - schema_version: "1"
     source_id: vietnamnet-cong-nghe
@@ -80,8 +80,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: trade_press
     evidence_policy: verify_important_claims
-    status: active
-    notes: Vietnamese technology feed; useful for local product and policy context.
+    status: disabled
+    notes: Temporarily disabled for MVP filtering; Vietnamese technology feed can be re-enabled later.
 
   - schema_version: "1"
     source_id: tuoi-tre-nhip-song-so
@@ -92,8 +92,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: trade_press
     evidence_policy: verify_important_claims
-    status: active
-    notes: Vietnamese digital life feed; filter for AI assistant and speech topics.
+    status: disabled
+    notes: Temporarily disabled for MVP filtering; Vietnamese digital life feed can be re-enabled later.
 
   - schema_version: "1"
     source_id: arxiv-cs-cl
