@@ -908,9 +908,9 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    **Extraction Agent**
 
-   - [ ] Chuẩn hóa payload rút gọn cho LLM gồm `title`, `summary`, `source_id`, `url`, `published_at` và một đoạn `content_text` ngắn
+   - [x] Chuẩn hóa payload rút gọn cho LLM gồm `title`, `summary`, `source_id`, `url`, `published_at` và một đoạn `content_text` ngắn
 
-   - [ ] Giới hạn token gửi sang LLM để kiểm soát chi phí
+   - [x] Giới hạn token gửi sang LLM để kiểm soát chi phí
 
    **Relevance Filter Agent**
 
