@@ -104,8 +104,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: community_discovery
     evidence_policy: claim_source
-    status: active
-    notes: Research feed for NLP, dialogue, speech-adjacent, and language model papers.
+    status: disabled
+    notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - schema_version: "1"
     source_id: hugging-face-blog
@@ -116,8 +116,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: community_discovery
     evidence_policy: discovery_only
-    status: active
-    notes: Community and vendor blog feed; treat as discovery unless claims are verified.
+    status: disabled
+    notes: Disabled for voice-focused MVP because the broad feed creates too much generic AI noise.
 
   - schema_version: "1"
     source_id: reddit-local-llama
@@ -128,8 +128,8 @@ sources:
     topics: ["conversational_ai"]
     tier: community_discovery
     evidence_policy: discovery_only
-    status: active
-    notes: Community signal for local models and conversational AI trends.
+    status: disabled
+    notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - schema_version: "1"
     source_id: reddit-machine-learning
@@ -140,8 +140,8 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: community_discovery
     evidence_policy: discovery_only
-    status: active
-    notes: Community signal for research discussion; verify before production use.
+    status: disabled
+    notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - id: gdelt-speech-ai
     name: GDELT Speech AI
@@ -157,7 +157,7 @@ sources:
   - id: gdelt-conversational-ai
     name: GDELT Conversational AI
     type: gdelt
-    query: '("conversational AI" OR chatbot OR "AI assistant" OR "AI agent" OR "contact center AI")'
+    query: '("conversational AI voice" OR "voice agent" OR "voice assistant" OR "voice AI" OR "realtime voice")'
     enabled: true
     max_records: 10
     retries: 2

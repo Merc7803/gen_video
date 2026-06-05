@@ -4,14 +4,16 @@ import logging
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterator, Protocol
 
 from crawling_agent.config import Settings, load_sources
 from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
 from crawling_agent.extraction import ArticleLLMPayload
+from crawling_agent.extraction.article import ExtractedArticle, extract_article_html
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
 from crawling_agent.ingestion.crawl_window import apply_crawl_window, commit_crawl_window_cursor
+from crawling_agent.ingestion.fetch import FetchPolicy, WebFetchResponse, WebFetcher
 from crawling_agent.relevance import ArticleRelevanceDecision, RelevanceFilterAgent, RelevanceFilterConfig
 from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
 
@@ -33,14 +35,33 @@ class RelevanceGate(Protocol):
         pass
 
 
+class ArticleFetcher(Protocol):
+    def fetch(self, url: str) -> WebFetchResponse:
+        pass
+
+
 class CrawlRunner:
-    def __init__(self, settings: Settings, show_progress: bool = False, relevance_filter_agent: RelevanceGate | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        show_progress: bool = False,
+        relevance_filter_agent: RelevanceGate | None = None,
+        article_fetcher: ArticleFetcher | None = None,
+        article_extractor: Callable[..., ExtractedArticle] = extract_article_html,
+    ) -> None:
         self.settings = settings
         self.show_progress = show_progress
         self.adapters: dict[str, SourceAdapter] = {
             "rss": RSSAdapter(settings.http_timeout_seconds, settings.http_user_agent),
             "gdelt": GDELTAdapter(settings.http_timeout_seconds, settings.http_user_agent),
         }
+        self.article_fetcher = article_fetcher or WebFetcher(
+            policy=FetchPolicy(
+                timeout_seconds=settings.http_timeout_seconds,
+                user_agent=settings.http_user_agent,
+            )
+        )
+        self.article_extractor = article_extractor
         self.object_store = LocalObjectStore(settings.raw_payload_store_path)
         relevance_config_values = {
             "openai_api_key": settings.openai_api_key,
@@ -174,7 +195,7 @@ class CrawlRunner:
         url: str,
         body: bytes,
         content_type: str,
-    ) -> None:
+    ) -> str:
         stored = self.object_store.put(
             body,
             source_id=source_id,
@@ -194,6 +215,7 @@ class CrawlRunner:
             byte_size=stored.byte_size,
             storage_backend=stored.storage_backend,
         )
+        return stored.object_key
 
     def _store_candidates(self, repository: Repository, run_id: str, source: Source, candidates: list[ArticleCandidate]) -> tuple[int, int]:
         inserted = 0
@@ -202,7 +224,18 @@ class CrawlRunner:
         window = apply_crawl_window(repository, source, candidates)
         with _timer() as elapsed:
             for candidate in window.candidates:
-                decision = self.relevance_filter_agent.classify(_candidate_relevance_payload(candidate))
+                try:
+                    candidate = self._extract_candidate_for_relevance(repository, run_id, candidate)
+                except Exception as exc:
+                    rejected += 1
+                    _log_relevance_rejection(repository, run_id, source, candidate, _extraction_rejection(candidate, exc))
+                    continue
+                try:
+                    decision = self.relevance_filter_agent.classify(_candidate_relevance_payload(candidate))
+                except Exception as exc:
+                    rejected += 1
+                    _log_relevance_rejection(repository, run_id, source, candidate, _llm_rejection(candidate, exc))
+                    continue
                 if not decision.passes_threshold(self.settings.relevance_filter_confidence_threshold):
                     rejected += 1
                     _log_relevance_rejection(repository, run_id, source, candidate, decision)
@@ -250,6 +283,38 @@ class CrawlRunner:
         if self.show_progress:
             print(f"[worker] {message}", flush=True)
 
+    def _extract_candidate_for_relevance(
+        self,
+        repository: Repository,
+        run_id: str,
+        candidate: ArticleCandidate,
+    ) -> ArticleCandidate:
+        response = self.article_fetcher.fetch(candidate.url)
+        raw_payload_ref = self._record_raw_payload(
+            repository,
+            run_id=run_id,
+            source_id=candidate.source_id,
+            payload_type="article_html",
+            url=response.url,
+            body=response.body,
+            content_type="text/html",
+        )
+        extracted = self.article_extractor(response.body, url=response.url)
+        raw_metadata = dict(candidate.raw_metadata if isinstance(candidate.raw_metadata, dict) else {})
+        raw_metadata["raw_payload_ref"] = raw_payload_ref
+        raw_metadata["extraction"] = {
+            "engine": "trafilatura",
+            "status": "success",
+            "metadata": extracted.metadata or {},
+        }
+        return replace(
+            candidate,
+            content_text=extracted.text,
+            summary=extracted.summary or candidate.summary,
+            language=extracted.language or candidate.language,
+            raw_metadata=raw_metadata,
+        )
+
 
 @contextmanager
 def _timer() -> Iterator[Callable[[], int]]:
@@ -280,6 +345,36 @@ def _raw_payload_ref(candidate: ArticleCandidate) -> str | None:
     raw_metadata = candidate.raw_metadata if isinstance(candidate.raw_metadata, dict) else {}
     value = raw_metadata.get("raw_payload_ref")
     return str(value).strip() if value else None
+
+
+def _extraction_rejection(candidate: ArticleCandidate, exc: Exception) -> ArticleRelevanceDecision:
+    del candidate
+    return ArticleRelevanceDecision(
+        article_id=0,
+        is_relevant=False,
+        topic=None,
+        confidence=0.0,
+        reason=f"Article extraction failed before LLM relevance review: {exc}",
+        reject_reason="extraction_failed",
+        topic_scope="out_of_scope",
+        relevance_level="out_of_scope",
+        matched_evidence=[],
+    )
+
+
+def _llm_rejection(candidate: ArticleCandidate, exc: Exception) -> ArticleRelevanceDecision:
+    del candidate
+    return ArticleRelevanceDecision(
+        article_id=0,
+        is_relevant=False,
+        topic=None,
+        confidence=0.0,
+        reason=f"LLM relevance classification failed after retry: {exc}",
+        reject_reason="llm_classification_failed",
+        topic_scope="out_of_scope",
+        relevance_level="out_of_scope",
+        matched_evidence=[],
+    )
 
 
 def _log_relevance_rejection(

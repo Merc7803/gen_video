@@ -6,12 +6,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 import os
+from unittest.mock import patch
+
+import httpx
 
 from crawling_agent.config import Settings
 from crawling_agent.domain import Source
 from crawling_agent.extraction import ArticleLLMPayload
 from crawling_agent.relevance import (
     ArticleRelevanceDecision,
+    OpenAIRelevanceClient,
     RelevanceFilterAgent,
     RelevanceFilterConfigurationError,
     RelevanceFilterConfig,
@@ -100,6 +104,13 @@ class RelevanceFilterTests(unittest.TestCase):
         self.assertIn("Conversational AI", prompt)
         self.assertIn("is_relevant", prompt)
         self.assertIn("confidence", prompt)
+
+    def test_prompt_limits_conversational_ai_to_voice_or_audio_scope(self) -> None:
+        prompt = build_relevance_prompt()
+
+        self.assertIn("voice/audio/speech", prompt)
+        self.assertIn("Reject text-only chatbots", prompt)
+        self.assertIn("voice agents", prompt)
 
     def test_classifies_payload_and_applies_confidence_threshold(self) -> None:
         client = FakeRelevanceClient(
@@ -248,6 +259,30 @@ class RelevanceFilterTests(unittest.TestCase):
         )
 
         self.assertFalse(decision.passes_threshold(0.7))
+
+    def test_openai_client_retries_transient_503_before_returning_json(self) -> None:
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        transient_failure = httpx.Response(503, request=request, text="temporarily unavailable")
+        success = httpx.Response(
+            200,
+            request=request,
+            json={
+                "output_text": (
+                    '{"is_relevant": false, "topic": null, "confidence": 0.1, '
+                    '"reason": "Out of scope.", "reject_reason": "generic_ai", '
+                    '"topic_scope": "out_of_scope", "relevance_level": "out_of_scope", '
+                    '"matched_evidence": []}'
+                )
+            },
+        )
+        client = OpenAIRelevanceClient(api_key=TEST_OPENAI_KEY, retry_delay_seconds=0.0)
+
+        with patch("crawling_agent.relevance.filter.httpx.post", side_effect=[transient_failure, success]) as post:
+            result = client.classify(model="gpt-test", prompt="prompt", payload={"title": "Generic AI"})
+
+        self.assertEqual(2, post.call_count)
+        self.assertFalse(result["is_relevant"])
+        self.assertEqual("generic_ai", result["reject_reason"])
 
     def test_repository_saves_decision_for_audit_debug(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

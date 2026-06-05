@@ -37,8 +37,8 @@ class GDELTSourcesTestCase(unittest.TestCase):
         self.assertIn("text-to-speech", speech_query)
         self.assertIn("voice cloning", speech_query)
         self.assertIn("conversational ai", conversation_query)
-        self.assertIn("ai agent", conversation_query)
-        self.assertIn("contact center ai", conversation_query)
+        self.assertIn("voice agent", conversation_query)
+        self.assertIn("voice assistant", conversation_query)
 
     def test_example_config_removes_broad_ai_technology_gdelt_source(self) -> None:
         source_ids = {source.get("id") for source in _load_example_sources()}

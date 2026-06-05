@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -15,6 +16,7 @@ OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 ALLOWED_RELEVANCE_TOPICS = frozenset({"speech_ai", "conversational_ai"})
 ALLOWED_TOPIC_SCOPES = frozenset({"speech_ai", "conversational_ai", "both", "out_of_scope"})
 ALLOWED_RELEVANCE_LEVELS = frozenset({"primary_relevant", "secondary_relevant", "out_of_scope"})
+TRANSIENT_OPENAI_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 class RelevanceFilterConfigurationError(RuntimeError):
@@ -72,27 +74,44 @@ class ArticleRelevanceDecision:
 
 
 class OpenAIRelevanceClient:
-    def __init__(self, *, api_key: str, timeout_seconds: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        timeout_seconds: float = 30.0,
+        max_attempts: int = 2,
+        retry_delay_seconds: float = 0.5,
+    ) -> None:
         self.api_key = api_key
         self.timeout_seconds = timeout_seconds
+        self.max_attempts = max(1, max_attempts)
+        self.retry_delay_seconds = max(0.0, retry_delay_seconds)
 
     def classify(self, *, model: str, prompt: str, payload: dict[str, Any]) -> dict[str, Any]:
-        response = httpx.post(
-            OPENAI_RESPONSES_URL,
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            json={
-                "model": model,
-                "input": [
-                    {"role": "system", "content": prompt},
-                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-                ],
-                "text": {"format": {"type": "json_object"}},
-            },
-            timeout=self.timeout_seconds,
-        )
-        response.raise_for_status()
-        data = response.json()
-        return _extract_response_json(data)
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                response = httpx.post(
+                    OPENAI_RESPONSES_URL,
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json={
+                        "model": model,
+                        "input": [
+                            {"role": "system", "content": prompt},
+                            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                        ],
+                        "text": {"format": {"type": "json_object"}},
+                    },
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+                data = response.json()
+                return _extract_response_json(data)
+            except (httpx.HTTPStatusError, httpx.TimeoutException) as exc:
+                if attempt >= self.max_attempts or not _is_retryable_openai_error(exc):
+                    raise
+                if self.retry_delay_seconds:
+                    time.sleep(self.retry_delay_seconds)
+        raise RuntimeError("OpenAI relevance classification exhausted retry attempts")
 
 
 class RelevanceFilterAgent:
@@ -114,12 +133,15 @@ class RelevanceFilterAgent:
 def build_relevance_prompt() -> str:
     return (
         "Classify whether the article is in scope for an MVP news video about Speech AI "
-        "or Conversational AI. You will receive a structured full-article payload. "
+        "or voice-focused Conversational AI. You will receive a structured full-article payload. "
+        "The MVP scope is voice/audio/speech AI only. "
         "Accept as primary_relevant only articles mainly about speech recognition, "
-        "text-to-speech, voice agents, voice assistants, chatbots, AI assistants, "
-        "conversational agents, or related product/model updates. Reject generic AI, "
-        "hardware, policy, funding, or unrelated technology stories unless the article "
-        "directly connects them to Speech AI or Conversational AI. Use secondary_relevant "
+        "text-to-speech, speech synthesis, transcription, realtime audio models, "
+        "voice agents, voice assistants, or voice conversation systems. "
+        "Conversational AI is in scope only when the article directly involves "
+        "voice/audio/speech interaction. Reject text-only chatbots, generic AI assistants, "
+        "agent frameworks, LLM platforms, hardware, policy, funding, or unrelated technology stories "
+        "unless the article directly connects them to Speech AI or voice-focused Conversational AI. Use secondary_relevant "
         "when the article only briefly mentions the topic; secondary items must not enter "
         "ranking. Return strict JSON with keys: is_relevant boolean, topic string|null using speech_ai or "
         "conversational_ai, confidence number from 0 to 1, reason string, "
@@ -140,6 +162,12 @@ def _extract_response_json(data: dict[str, Any]) -> dict[str, Any]:
             if isinstance(text, str) and text.strip():
                 return json.loads(text)
     raise ValueError("OpenAI response did not contain JSON text")
+
+
+def _is_retryable_openai_error(exc: httpx.HTTPStatusError | httpx.TimeoutException) -> bool:
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    return exc.response.status_code in TRANSIENT_OPENAI_STATUS_CODES
 
 
 def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleRelevanceDecision:
