@@ -106,7 +106,10 @@ class RelevanceFilterTests(unittest.TestCase):
             {
                 "is_relevant": True,
                 "topic": "speech_ai",
+                "topic_scope": "speech_ai",
+                "relevance_level": "primary_relevant",
                 "confidence": 0.91,
+                "matched_evidence": ["The article discusses speech model latency."],
                 "reason": "Article discusses speech model latency.",
                 "reject_reason": None,
             }
@@ -123,7 +126,10 @@ class RelevanceFilterTests(unittest.TestCase):
                 article_id=7,
                 is_relevant=True,
                 topic="speech_ai",
+                topic_scope="speech_ai",
+                relevance_level="primary_relevant",
                 confidence=0.91,
+                matched_evidence=["The article discusses speech model latency."],
                 reason="Article discusses speech model latency.",
                 reject_reason=None,
             ),
@@ -131,6 +137,51 @@ class RelevanceFilterTests(unittest.TestCase):
         )
         self.assertTrue(decision.passes_threshold(0.7))
         self.assertEqual("gpt-test", client.requests[0]["model"])
+
+    def test_classifies_secondary_relevant_story_without_passing_primary_gate(self) -> None:
+        client = FakeRelevanceClient(
+            {
+                "is_relevant": True,
+                "topic": "conversational_ai",
+                "topic_scope": "conversational_ai",
+                "relevance_level": "secondary_relevant",
+                "confidence": 0.86,
+                "matched_evidence": ["The article briefly mentions chatbot support."],
+                "reason": "Conversational AI is mentioned but not the main focus.",
+                "reject_reason": "Not primarily about Speech AI or Conversational AI.",
+            }
+        )
+        agent = RelevanceFilterAgent(
+            config=RelevanceFilterConfig(TEST_OPENAI_KEY, model="gpt-test", confidence_threshold=0.7),
+            client=client,
+        )
+
+        decision = agent.classify(payload())
+
+        self.assertEqual("secondary_relevant", decision.relevance_level)
+        self.assertFalse(decision.passes_threshold(0.7))
+        self.assertEqual(["The article briefly mentions chatbot support."], decision.matched_evidence)
+
+    def test_rejects_relevant_response_without_matched_evidence(self) -> None:
+        client = FakeRelevanceClient(
+            {
+                "is_relevant": True,
+                "topic": "speech_ai",
+                "topic_scope": "speech_ai",
+                "relevance_level": "primary_relevant",
+                "confidence": 0.91,
+                "matched_evidence": [],
+                "reason": "Claims Speech AI relevance without evidence.",
+                "reject_reason": None,
+            }
+        )
+        agent = RelevanceFilterAgent(
+            config=RelevanceFilterConfig(TEST_OPENAI_KEY, model="gpt-test", confidence_threshold=0.7),
+            client=client,
+        )
+
+        with self.assertRaisesRegex(RelevanceFilterResponseError, "matched_evidence"):
+            agent.classify(payload())
 
     def test_rejects_non_boolean_relevance_response(self) -> None:
         client = FakeRelevanceClient(

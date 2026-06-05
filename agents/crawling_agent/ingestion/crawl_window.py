@@ -7,7 +7,7 @@ from crawling_agent.domain import ArticleCandidate, Source, utc_now
 from crawling_agent.storage import Repository
 
 
-INITIAL_CRAWL_WINDOW_DAYS = 7
+INITIAL_CRAWL_WINDOW_DAYS = 30
 
 
 @dataclass(frozen=True)

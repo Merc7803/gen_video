@@ -896,23 +896,37 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    **Ingestion Agent**
 
-   - [x] Giới hạn lần crawl đầu tiên chỉ lấy bài trong vòng 7 ngày gần nhất
+   - [x] Giới hạn lần crawl đầu tiên chỉ lấy bài trong vòng 30 ngày gần nhất
 
    - [x] Lưu cursor/checkpoint theo từng source gồm `last_successful_scan_at`, `last_seen_published_at`và `last_seen_item_id` nếu source hỗ trợ
 
    - [x] Những lần crawl tự động tiếp theo chỉ lấy bài mới hơn cursor của source đó
 
-   - [ ] Thêm cơ chế backfill thủ công khi cần quét lại dữ liệu cũ hơn 7 ngày
+   - [ ] Thêm cơ chế backfill thủ công khi cần quét lại dữ liệu cũ hơn 30 ngày
 
    - [x] Ghi log số candidate bị bỏ qua vì quá cũ hoặc đã nằm trước cursor
 
    **Extraction Agent**
+
+   - [x] Thiết kế schema `ArticleLLMReviewPayload` cho đầu vào LLM gồm `article_id`, `source_id`, `url`, `canonical_url`, `title`, `summary`, `published_at`, `language`, `author`, `full_text`, `metadata` và `raw_payload_ref`
+
+   - [x] Gửi payload bài viết đầy đủ đã extract vào LLM relevance gate thay vì chỉ gửi đoạn `content_text` rút gọn
+
+   - [x] Tạo chiến lược cắt/trích nội dung có cấu trúc khi bài quá dài: giữ title, lead, headings, đoạn đầu, đoạn có keyword Speech/Conversational AI và metadata nguồn
 
    - [x] Chuẩn hóa payload rút gọn cho LLM gồm `title`, `summary`, `source_id`, `url`, `published_at` và một đoạn `content_text` ngắn
 
    - [x] Giới hạn token gửi sang LLM để kiểm soát chi phí
 
    **Relevance Filter Agent**
+
+   - [x] Cập nhật prompt để LLM phân loại dựa trên `ArticleLLMReviewPayload` đầy đủ và chỉ pass bài thật sự thuộc Speech AI / Conversational AI
+
+   - [x] Bắt buộc LLM trả về `matched_evidence[]` gồm các đoạn trong bài chứng minh vì sao bài thuộc phạm vi
+
+   - [x] Reject bài chỉ nhắc AI chung chung, agent/tooling/model release/dev infra nếu không có liên hệ rõ với speech, voice, audio, TTS, ASR, chatbot hoặc conversational UX
+
+   - [x] Thêm `topic_scope` rõ ràng: `speech_ai`, `conversational_ai`, `both`, hoặc `out_of_scope`
 
    - [x] Thêm cấu hình `OPENAI_API_KEY`, model và ngưỡng confidence cho relevance filter
 
@@ -925,6 +939,12 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
    - [x] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
 
    **Database / Storage**
+
+   - [x] Chỉ insert article vào database sau khi đã có `ArticleRelevanceDecision.is_relevant=true`, `confidence` đạt ngưỡng và có ít nhất một `matched_evidence`
+
+   - [x] Lưu full `ArticleLLMReviewPayload` hoặc hash/ref của payload để audit quyết định lọc mà không phải log toàn bộ text nhạy cảm
+
+   - [x] Lưu rejected candidates kèm `reject_reason`, `topic_scope`, `confidence` và `matched_evidence` rỗng/thiếu để phân tích nguồn nhiễu
 
    - [x] Nối `RelevanceFilterAgent` vào worker trước bước insert article vào database
 
@@ -944,8 +964,14 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    **Fallback, metrics và test**
 
+   - [ ] Tạo eval set nhỏ cho relevance gồm bài đúng Speech AI, đúng Conversational AI, bài AI chung chung dễ lọt và bài không liên quan
+
+   - [ ] Thêm metric theo source: số bài gửi LLM, số bài accepted, số bài rejected, acceptance rate và top reject reasons
+
+   - [ ] Thêm test bảo đảm bài không có `matched_evidence` không được lưu vào database dù `is_relevant=true`
+
    - [ ] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
 
    - [ ] Thêm metric: input candidates, skipped by crawl window, skipped by cursor, LLM accepted, LLM rejected và acceptance rate
 
-   - [ ] Viết test cho lần crawl đầu giới hạn 7 ngày, lần crawl sau dùng cursor, bài relevant, bài không relevant, lỗi LLM và thiếu API key
+   - [ ] Viết test cho lần crawl đầu giới hạn 30 ngày, lần crawl sau dùng cursor, bài relevant, bài không relevant, lỗi LLM và thiếu API key

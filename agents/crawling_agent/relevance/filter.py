@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
@@ -13,6 +13,8 @@ DEFAULT_RELEVANCE_FILTER_MODEL = "gpt-4o-mini"
 DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD = 0.7
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 ALLOWED_RELEVANCE_TOPICS = frozenset({"speech_ai", "conversational_ai"})
+ALLOWED_TOPIC_SCOPES = frozenset({"speech_ai", "conversational_ai", "both", "out_of_scope"})
+ALLOWED_RELEVANCE_LEVELS = frozenset({"primary_relevant", "secondary_relevant", "out_of_scope"})
 
 
 class RelevanceFilterConfigurationError(RuntimeError):
@@ -43,9 +45,17 @@ class ArticleRelevanceDecision:
     confidence: float
     reason: str
     reject_reason: str | None = None
+    topic_scope: str = "out_of_scope"
+    relevance_level: str = "out_of_scope"
+    matched_evidence: list[str] = field(default_factory=list)
 
     def passes_threshold(self, threshold: float) -> bool:
-        return self.is_relevant and self.confidence >= threshold
+        return (
+            self.is_relevant
+            and self.relevance_level == "primary_relevant"
+            and bool(self.matched_evidence)
+            and self.confidence >= threshold
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +65,9 @@ class ArticleRelevanceDecision:
             "confidence": self.confidence,
             "reason": self.reason,
             "reject_reason": self.reject_reason,
+            "topic_scope": self.topic_scope,
+            "relevance_level": self.relevance_level,
+            "matched_evidence": list(self.matched_evidence),
         }
 
 
@@ -101,14 +114,19 @@ class RelevanceFilterAgent:
 def build_relevance_prompt() -> str:
     return (
         "Classify whether the article is in scope for an MVP news video about Speech AI "
-        "or Conversational AI. Accept only articles mainly about speech recognition, "
+        "or Conversational AI. You will receive a structured full-article payload. "
+        "Accept as primary_relevant only articles mainly about speech recognition, "
         "text-to-speech, voice agents, voice assistants, chatbots, AI assistants, "
         "conversational agents, or related product/model updates. Reject generic AI, "
         "hardware, policy, funding, or unrelated technology stories unless the article "
-        "directly connects them to Speech AI or Conversational AI. Return strict JSON "
-        "with keys: is_relevant boolean, topic string|null using speech_ai or "
+        "directly connects them to Speech AI or Conversational AI. Use secondary_relevant "
+        "when the article only briefly mentions the topic; secondary items must not enter "
+        "ranking. Return strict JSON with keys: is_relevant boolean, topic string|null using speech_ai or "
         "conversational_ai, confidence number from 0 to 1, reason string, "
-        "reject_reason string|null."
+        "reject_reason string|null, topic_scope string using speech_ai, conversational_ai, both, "
+        "or out_of_scope, relevance_level string using primary_relevant, secondary_relevant, "
+        "or out_of_scope, and matched_evidence array of exact short snippets from the article. "
+        "A primary_relevant article must include at least one matched_evidence snippet."
     )
 
 
@@ -136,6 +154,17 @@ def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleR
     reason = _clean_text(data.get("reason"))
     if not reason:
         raise RelevanceFilterResponseError("reason is required")
+    topic_scope = _clean_text(data.get("topic_scope")) or ("out_of_scope" if not is_relevant else topic or "")
+    if topic_scope not in ALLOWED_TOPIC_SCOPES:
+        raise RelevanceFilterResponseError("topic_scope must be speech_ai, conversational_ai, both, or out_of_scope")
+    relevance_level = _clean_text(data.get("relevance_level")) or ("primary_relevant" if is_relevant else "out_of_scope")
+    if relevance_level not in ALLOWED_RELEVANCE_LEVELS:
+        raise RelevanceFilterResponseError("relevance_level must be primary_relevant, secondary_relevant, or out_of_scope")
+    if relevance_level == "out_of_scope" and is_relevant:
+        raise RelevanceFilterResponseError("out_of_scope relevance_level cannot be relevant")
+    matched_evidence = _parse_matched_evidence(data.get("matched_evidence"))
+    if is_relevant and relevance_level == "primary_relevant" and not matched_evidence:
+        raise RelevanceFilterResponseError("matched_evidence is required for primary relevant articles")
 
     return ArticleRelevanceDecision(
         article_id=article_id,
@@ -144,6 +173,9 @@ def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleR
         confidence=confidence,
         reason=reason,
         reject_reason=_optional_clean_text(data.get("reject_reason")),
+        topic_scope=topic_scope,
+        relevance_level=relevance_level,
+        matched_evidence=matched_evidence,
     )
 
 
@@ -160,6 +192,15 @@ def _parse_confidence(value: Any) -> float:
     if confidence < 0.0 or confidence > 1.0:
         raise RelevanceFilterResponseError("confidence must be a number from 0 to 1")
     return confidence
+
+
+def _parse_matched_evidence(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise RelevanceFilterResponseError("matched_evidence must be an array")
+    evidence = [_clean_text(item) for item in value if _clean_text(item)]
+    return evidence
 
 
 def _optional_clean_text(value: Any) -> str | None:

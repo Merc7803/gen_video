@@ -218,6 +218,9 @@ class CrawlRunner:
                             confidence=decision.confidence,
                             reason=decision.reason,
                             reject_reason=decision.reject_reason,
+                            topic_scope=decision.topic_scope,
+                            relevance_level=decision.relevance_level,
+                            matched_evidence=decision.matched_evidence,
                         )
                         repository.save_article_relevance_decision(_article_id, decision_with_article_id.to_dict())
                 else:
@@ -265,9 +268,18 @@ def _candidate_relevance_payload(candidate: ArticleCandidate) -> ArticleLLMPaylo
         summary=candidate.summary,
         source_id=candidate.source_id,
         url=candidate.url,
+        canonical_url=candidate.canonical_url,
         published_at=candidate.published_at.isoformat() if candidate.published_at else None,
         content_text=(candidate.content_text or candidate.summary or candidate.title).strip(),
+        metadata={"content_hash": candidate.content_hash},
+        raw_payload_ref=_raw_payload_ref(candidate),
     )
+
+
+def _raw_payload_ref(candidate: ArticleCandidate) -> str | None:
+    raw_metadata = candidate.raw_metadata if isinstance(candidate.raw_metadata, dict) else {}
+    value = raw_metadata.get("raw_payload_ref")
+    return str(value).strip() if value else None
 
 
 def _log_relevance_rejection(

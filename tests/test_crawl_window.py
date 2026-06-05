@@ -27,7 +27,7 @@ def candidate(title: str, published_at: datetime | None, discovered_at: datetime
 
 
 class CrawlWindowTests(unittest.TestCase):
-    def test_first_crawl_keeps_only_candidates_from_last_seven_days(self) -> None:
+    def test_first_crawl_keeps_only_candidates_from_last_thirty_days(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "test.sqlite3"
             initialize_database(db_path)
@@ -36,11 +36,12 @@ class CrawlWindowTests(unittest.TestCase):
                 source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
                 repo.upsert_sources([source])
                 recent = candidate("Recent speech AI", NOW - timedelta(days=2), NOW)
-                old = candidate("Old speech AI", NOW - timedelta(days=10), NOW - timedelta(days=10))
+                within_month = candidate("Monthly speech AI", NOW - timedelta(days=10), NOW - timedelta(days=10))
+                old = candidate("Old speech AI", NOW - timedelta(days=31), NOW - timedelta(days=31))
 
-                result = apply_crawl_window(repo, source, [recent, old], now=NOW)
+                result = apply_crawl_window(repo, source, [recent, within_month, old], now=NOW)
 
-                self.assertEqual([recent], result.candidates)
+                self.assertEqual([recent, within_month], result.candidates)
                 self.assertEqual(1, result.skipped_initial_window)
                 self.assertEqual(0, result.skipped_before_cursor)
                 self.assertIsNone(repo.get_source_cursor("src"))
