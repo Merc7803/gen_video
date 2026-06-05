@@ -5,12 +5,14 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Protocol
 
 from crawling_agent.config import Settings, load_sources
 from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
+from crawling_agent.extraction import ArticleLLMPayload
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
 from crawling_agent.ingestion.crawl_window import apply_crawl_window, commit_crawl_window_cursor
+from crawling_agent.relevance import ArticleRelevanceDecision, RelevanceFilterAgent, RelevanceFilterConfig
 from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
 
 logger = logging.getLogger(__name__)
@@ -26,8 +28,13 @@ class CrawlResult:
     error_count: int
 
 
+class RelevanceGate(Protocol):
+    def classify(self, payload: ArticleLLMPayload) -> ArticleRelevanceDecision:
+        pass
+
+
 class CrawlRunner:
-    def __init__(self, settings: Settings, show_progress: bool = False) -> None:
+    def __init__(self, settings: Settings, show_progress: bool = False, relevance_filter_agent: RelevanceGate | None = None) -> None:
         self.settings = settings
         self.show_progress = show_progress
         self.adapters: dict[str, SourceAdapter] = {
@@ -35,6 +42,14 @@ class CrawlRunner:
             "gdelt": GDELTAdapter(settings.http_timeout_seconds, settings.http_user_agent),
         }
         self.object_store = LocalObjectStore(settings.raw_payload_store_path)
+        relevance_config_values = {
+            "openai_api_key": settings.openai_api_key,
+            "model": settings.relevance_filter_model,
+            "confidence_threshold": settings.relevance_filter_confidence_threshold,
+        }
+        self.relevance_filter_agent = relevance_filter_agent or RelevanceFilterAgent(
+            config=RelevanceFilterConfig(**relevance_config_values)
+        )
 
     def run_once(self) -> CrawlResult:
         self._progress("Initializing database")
@@ -183,12 +198,28 @@ class CrawlRunner:
     def _store_candidates(self, repository: Repository, run_id: str, source: Source, candidates: list[ArticleCandidate]) -> tuple[int, int]:
         inserted = 0
         duplicates = 0
+        rejected = 0
         window = apply_crawl_window(repository, source, candidates)
         with _timer() as elapsed:
             for candidate in window.candidates:
+                decision = self.relevance_filter_agent.classify(_candidate_relevance_payload(candidate))
+                if not decision.passes_threshold(self.settings.relevance_filter_confidence_threshold):
+                    rejected += 1
+                    _log_relevance_rejection(repository, run_id, source, candidate, decision)
+                    continue
                 was_inserted, _article_id = repository.insert_article(candidate)
                 if was_inserted:
                     inserted += 1
+                    if _article_id is not None:
+                        decision_with_article_id = ArticleRelevanceDecision(
+                            article_id=_article_id,
+                            is_relevant=decision.is_relevant,
+                            topic=decision.topic,
+                            confidence=decision.confidence,
+                            reason=decision.reason,
+                            reject_reason=decision.reject_reason,
+                        )
+                        repository.save_article_relevance_decision(_article_id, decision_with_article_id.to_dict())
                 else:
                     duplicates += 1
         commit_crawl_window_cursor(repository, source, window)
@@ -205,7 +236,8 @@ class CrawlRunner:
                     f"Inserted {inserted}, duplicated {duplicates}, "
                     f"skipped_initial_window {window.skipped_initial_window}, "
                     f"skipped_before_cursor {window.skipped_before_cursor}, "
-                    f"skipped_missing_timestamp {window.skipped_missing_timestamp}"
+                    f"skipped_missing_timestamp {window.skipped_missing_timestamp}, "
+                    f"llm_accepted {inserted + duplicates}, llm_rejected {rejected}"
                 ),
             )
         )
@@ -224,3 +256,42 @@ def _timer() -> Iterator[Callable[[], int]]:
         return int((time.perf_counter() - started) * 1000)
 
     yield elapsed_ms
+
+
+def _candidate_relevance_payload(candidate: ArticleCandidate) -> ArticleLLMPayload:
+    return ArticleLLMPayload(
+        article_id=0,
+        title=candidate.title,
+        summary=candidate.summary,
+        source_id=candidate.source_id,
+        url=candidate.url,
+        published_at=candidate.published_at.isoformat() if candidate.published_at else None,
+        content_text=(candidate.content_text or candidate.summary or candidate.title).strip(),
+    )
+
+
+def _log_relevance_rejection(
+    repository: Repository,
+    run_id: str,
+    source: Source,
+    candidate: ArticleCandidate,
+    decision: ArticleRelevanceDecision,
+) -> None:
+    repository.log(
+        "INFO",
+        logger.name,
+        "candidate rejected by LLM relevance gate",
+        run_id=run_id,
+        source_id=source.id,
+        step="relevance_filter",
+        event="relevance_rejected",
+        extra={
+            "candidate": {
+                "title": candidate.title,
+                "url": candidate.url,
+                "source_id": candidate.source_id,
+                "published_at": candidate.published_at.isoformat() if candidate.published_at else None,
+            },
+            "relevance_decision": decision.to_dict(),
+        },
+    )

@@ -311,6 +311,9 @@ class Repository:
         )
         self.connection.commit()
 
+    def save_article_relevance_decision(self, article_id: int, decision: dict[str, Any]) -> None:
+        self.merge_article_raw_metadata(article_id, {"relevance_decision": decision})
+
     def get_article(self, article_id: int) -> dict[str, Any] | None:
         row = self.connection.execute(
             """

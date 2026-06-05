@@ -914,23 +914,25 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    **Relevance Filter Agent**
 
-   - [ ] Thêm cấu hình `OPENAI_API_KEY`, model và ngưỡng confidence cho relevance filter
+   - [x] Thêm cấu hình `OPENAI_API_KEY`, model và ngưỡng confidence cho relevance filter
 
-   - [ ] Thiết kế schema `ArticleRelevanceDecision`
+   - [x] Thiết kế schema `ArticleRelevanceDecision`
 
-   - [ ] Viết prompt phân loại bài viết có thuộc Speech AI / Conversational AI hay không bằng structured JSON
+   - [x] Viết prompt phân loại bài viết có thuộc Speech AI / Conversational AI hay không bằng structured JSON
 
-   - [ ] Chỉ pass bài có `is_relevant=true` và `confidence` đạt ngưỡng tối thiểu
+   - [x] Chỉ pass bài có `is_relevant=true` và `confidence` đạt ngưỡng tối thiểu
 
-   - [ ] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
+   - [x] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
 
    **Database / Storage**
 
-   - [ ] Chỉ lưu article chính thức vào database sau khi qua LLM relevance gate
+   - [x] Nối `RelevanceFilterAgent` vào worker trước bước insert article vào database
 
-   - [ ] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
+   - [x] Chỉ lưu article chính thức vào database sau khi qua LLM relevance gate
 
-   - [ ] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
+   - [x] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
+
+   - [x] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
 
    **Ranking Agent**
 
