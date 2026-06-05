@@ -936,11 +936,11 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
 
    **Ranking Agent**
 
-   - [ ] Ranking chỉ nhận các bài đã pass LLM relevance gate
+   - [x] Ranking chỉ nhận các bài đã pass LLM relevance gate
 
-   - [ ] Giữ scoring hiện tại cho recency, source quality, novelty và evidence availability
+   - [x] Giữ scoring hiện tại cho recency, source quality, novelty và evidence availability
 
-   - [ ] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
+   - [x] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
 
    **Fallback, metrics và test**
 

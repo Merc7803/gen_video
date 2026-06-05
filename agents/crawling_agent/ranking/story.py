@@ -46,6 +46,8 @@ WEIGHTS = {
     "novelty": 0.15,
     "evidence_availability": 0.15,
 }
+MIN_RELEVANCE_GATE_CONFIDENCE = 0.7
+LLM_RELEVANCE_TOPICS = {"speech_ai", "conversational_ai"}
 
 
 @dataclass(frozen=True)
@@ -113,7 +115,7 @@ def rank_articles(
     eligible_articles = [
         article
         for article in articles
-        if is_speech_conversation_relevant(article) and _claim_candidates(article)
+        if _passes_llm_relevance_gate(article) and _claim_candidates(article)
     ]
     scored = [
         score_article(article, sources_by_id.get(str(article.get("source_id"))), now=now)
@@ -247,16 +249,48 @@ def _evidence_availability_score(article: dict[str, Any], metadata: dict[str, An
 
 
 def _relevance_score(article: dict[str, Any]) -> float:
+    decision = _relevance_decision(article)
     text = _article_text(article)
     speech_hits = sum(1 for keyword in SPEECH_KEYWORDS if keyword in text)
     conversation_hits = sum(1 for keyword in CONVERSATION_KEYWORDS if keyword in text)
-    score = min(1.0, (speech_hits * 0.22) + (conversation_hits * 0.18))
+    keyword_score = min(1.0, (speech_hits * 0.22) + (conversation_hits * 0.18))
+    llm_score = _decision_confidence(decision)
+    if decision and decision.get("topic") in LLM_RELEVANCE_TOPICS:
+        llm_score = min(1.0, llm_score + 0.05)
+    score = max(keyword_score, llm_score)
     return score if score > 0 else 0.1
 
 
 def is_speech_conversation_relevant(article: dict[str, Any]) -> bool:
-    text = _article_text(article)
-    return any(keyword in text for keyword in SPEECH_KEYWORDS | CONVERSATION_KEYWORDS)
+    return _passes_llm_relevance_gate(article)
+
+
+def _passes_llm_relevance_gate(article: dict[str, Any]) -> bool:
+    decision = _relevance_decision(article)
+    if not decision:
+        return False
+    return (
+        decision.get("is_relevant") is True
+        and decision.get("topic") in LLM_RELEVANCE_TOPICS
+        and _decision_confidence(decision) >= MIN_RELEVANCE_GATE_CONFIDENCE
+    )
+
+
+def _relevance_decision(article: dict[str, Any]) -> dict[str, Any] | None:
+    raw_metadata = article.get("raw_metadata")
+    if not isinstance(raw_metadata, dict):
+        return None
+    decision = raw_metadata.get("relevance_decision")
+    return decision if isinstance(decision, dict) else None
+
+
+def _decision_confidence(decision: dict[str, Any] | None) -> float:
+    if not decision:
+        return 0.0
+    value = decision.get("confidence")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    return max(0.0, min(1.0, float(value)))
 
 
 def _article_text(article: dict[str, Any]) -> str:

@@ -13,6 +13,19 @@ from crawling_agent.ranking.story import rank_articles, score_article, write_ran
 NOW = datetime(2026, 6, 4, 12, 0, tzinfo=timezone.utc)
 
 
+def relevance_decision(**overrides):
+    base = {
+        "article_id": 1,
+        "is_relevant": True,
+        "topic": "speech_ai",
+        "confidence": 0.88,
+        "reason": "LLM accepted this article for Speech AI coverage.",
+        "reject_reason": None,
+    }
+    base.update(overrides)
+    return base
+
+
 def article(**overrides):
     base = {
         "id": 1,
@@ -23,9 +36,10 @@ def article(**overrides):
         "discovered_at": NOW.isoformat(),
         "summary": "Voice assistant update for conversational AI.",
         "content_text": "The story describes speech recognition, text to speech, and chatbot usage.",
-        "raw_metadata": {},
     }
     base.update(overrides)
+    if "raw_metadata" not in overrides:
+        base["raw_metadata"] = {"relevance_decision": relevance_decision(article_id=base["id"])}
     return base
 
 
@@ -102,6 +116,16 @@ class StoryRankingTests(unittest.TestCase):
                     title="Generic AI funding round",
                     summary="A startup raised new capital.",
                     content_text="The article discusses valuation and enterprise software budgets.",
+                    raw_metadata={
+                        "relevance_decision": relevance_decision(
+                            article_id=2,
+                            is_relevant=False,
+                            topic=None,
+                            confidence=0.12,
+                            reason="Rejected by LLM gate.",
+                            reject_reason="Not Speech AI or Conversational AI.",
+                        )
+                    },
                 ),
             ],
             {"official-src": source()},
@@ -114,6 +138,48 @@ class StoryRankingTests(unittest.TestCase):
         self.assertEqual(ranked.eligible_count, 1)
         self.assertEqual(ranked.filtered_out_count, 1)
         self.assertEqual(ranked.filter_policy, "strict_speech_conversation_ai")
+
+    def test_rank_articles_requires_llm_relevance_gate(self) -> None:
+        ranked = rank_articles(
+            [
+                article(id=1, title="Speech AI launch"),
+                article(id=2, title="Voice assistant update missing decision", raw_metadata={}),
+            ],
+            {"official-src": source()},
+            top=3,
+            now=NOW,
+        )
+
+        self.assertEqual([story.article_id for story in ranked.stories], [1])
+        self.assertEqual(ranked.eligible_count, 1)
+        self.assertEqual(ranked.filtered_out_count, 1)
+
+    def test_rank_articles_accepts_llm_relevant_story_without_keyword_match(self) -> None:
+        ranked = rank_articles(
+            [
+                article(
+                    id=1,
+                    title="Enterprise product update",
+                    summary="The release focuses on customer support automation.",
+                    content_text="The product update improves support workflows.",
+                    raw_metadata={
+                        "relevance_decision": relevance_decision(
+                            article_id=1,
+                            is_relevant=True,
+                            topic="conversational_ai",
+                            confidence=0.92,
+                            reason="LLM identified a conversational AI support assistant update.",
+                        )
+                    },
+                )
+            ],
+            {"official-src": source()},
+            top=1,
+            now=NOW,
+        )
+
+        self.assertEqual([story.article_id for story in ranked.stories], [1])
+        self.assertGreaterEqual(ranked[0].scores["relevance"], 0.92)
 
     def test_ranked_stories_include_claim_level_citations(self) -> None:
         ranked = rank_articles([article()], {"official-src": source()}, top=1, now=NOW)
