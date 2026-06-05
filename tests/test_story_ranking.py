@@ -194,6 +194,28 @@ class StoryRankingTests(unittest.TestCase):
                 self.assertEqual(citation["source_id"], "official-src")
                 self.assertEqual(citation["title"], "New speech AI model for real-time conversation")
 
+    def test_ranked_story_output_preserves_extracted_article_content(self) -> None:
+        ranked = rank_articles(
+            [
+                article(
+                    summary="The source summary mentions a real-time voice assistant.",
+                    content_text="Full extracted article text about speech recognition and text to speech.",
+                )
+            ],
+            {"official-src": source()},
+            top=1,
+            now=NOW,
+        )
+
+        payload = ranked[0].to_dict()
+
+        self.assertEqual("The source summary mentions a real-time voice assistant.", payload["summary"])
+        self.assertEqual(
+            "Full extracted article text about speech recognition and text to speech.",
+            payload["content_text"],
+        )
+        self.assertEqual(article()["published_at"], payload["published_at"])
+
     def test_write_ranked_stories_persists_latest_json(self) -> None:
         ranked = rank_articles([article()], {"official-src": source()}, top=1, now=NOW)
 

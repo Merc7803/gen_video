@@ -56,6 +56,9 @@ class RankedStory:
     title: str
     url: str
     source_id: str
+    summary: str
+    content_text: str
+    published_at: str
     total_score: float
     scores: dict[str, float]
     reasons: list[str]
@@ -67,6 +70,9 @@ class RankedStory:
             "title": self.title,
             "url": self.url,
             "source_id": self.source_id,
+            "summary": self.summary,
+            "content_text": self.content_text,
+            "published_at": self.published_at,
             "total_score": self.total_score,
             "scores": self.scores,
             "reasons": self.reasons,
@@ -161,6 +167,9 @@ def _ranked_story(article: dict[str, Any], scores: dict[str, float]) -> RankedSt
         title=str(article["title"]),
         url=str(article["url"]),
         source_id=str(article["source_id"]),
+        summary=str(article.get("summary") or ""),
+        content_text=str(article.get("content_text") or ""),
+        published_at=str(article.get("published_at") or ""),
         total_score=round(total * 100, 2),
         scores=rounded_scores,
         reasons=_reasons(rounded_scores),

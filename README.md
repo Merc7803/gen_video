@@ -988,6 +988,10 @@ Mục tiêu MVP v2 là tạo được script và scene plan tự nhiên hơn t�
 
 - [x] Ép LLM chỉ được sử dụng `title`, `summary`, `content_text`, `matched_evidence`, `url`, `source_id`, `published_at` và `citations[]` từ bài viết đầu vào
 
+- [x] Chỉ chọn 1 bài có `total_score` cao nhất để đưa vào video
+
+- [x] Chia toàn bộ `content_text` của bài top 1 thành `content_chunks` để LLM viết script có chiều sâu hơn
+
 - [x] Cấm LLM thêm số liệu, tên sản phẩm, kết luận hoặc bối cảnh không có trong bài viết
 
 - [x] Bắt buộc mỗi claim trong `ScriptDraft` có `citations[]`

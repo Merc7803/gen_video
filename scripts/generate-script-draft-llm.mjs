@@ -1,11 +1,13 @@
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 
 const DEFAULT_INPUT_PATH = "data/ranked-stories/latest.json";
 const DEFAULT_OUTPUT_PATH = "data/script-drafts/latest.json";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
-const MAX_STORIES = 3;
+const MAX_STORIES = 1;
+const CONTENT_CHUNK_SIZE = 3000;
 
 const parseArgs = (argv) => {
   const options = {
@@ -64,6 +66,27 @@ const normalizeUrl = (value) => {
 const cleanText = (value, maxLength = 4000) =>
   typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, maxLength) : "";
 
+const cleanArticleContent = (value) =>
+  typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+
+const chunkText = (value, chunkSize = CONTENT_CHUNK_SIZE) => {
+  const text = cleanArticleContent(value);
+  if (!text) {
+    return [];
+  }
+
+  const chunks = [];
+  for (let index = 0; index < text.length; index += chunkSize) {
+    chunks.push({
+      chunk_id: `chunk_${chunks.length + 1}`,
+      start_char: index,
+      end_char: Math.min(index + chunkSize, text.length),
+      text: text.slice(index, index + chunkSize),
+    });
+  }
+  return chunks;
+};
+
 const toStoryId = (story, index) => {
   const rawId = story.article_id ?? story.story_id ?? `story_${index + 1}`;
   const normalized = String(rawId)
@@ -119,8 +142,10 @@ const collectClaims = (story, storyId, fallbackCitation) => {
     .filter(Boolean);
 };
 
-const buildSourceLockedStories = (rankedStories) => {
-  const stories = Array.isArray(rankedStories.stories) ? rankedStories.stories : [];
+export const buildSourceLockedStories = (rankedStories) => {
+  const stories = Array.isArray(rankedStories.stories)
+    ? [...rankedStories.stories].sort((left, right) => Number(right.total_score || 0) - Number(left.total_score || 0))
+    : [];
   const sourceLockedStories = [];
   const allowedCitationKeys = new Set();
   const allowedClaimIds = new Set();
@@ -152,7 +177,7 @@ const buildSourceLockedStories = (rankedStories) => {
       story_id: storyId,
       title: cleanText(story.title, 300),
       summary: cleanText(story.summary, 800),
-      content_text: cleanText(story.content_text, 4000),
+      content_chunks: chunkText(story.content_text || story.summary || story.title),
       matched_evidence: Array.isArray(story.matched_evidence)
         ? story.matched_evidence.map((item) => cleanText(item, 500)).filter(Boolean)
         : [],
@@ -175,8 +200,10 @@ const buildPrompt = () =>
   [
     "You are the Script Writer Agent for a Vietnamese short news video.",
     "Create a ScriptDraft JSON object that conforms to schema_version 1.",
-    "You may only use facts explicitly present in the input stories.",
-    "Allowed source fields are: title, summary, content_text, matched_evidence, url, source_id, published_at, citations, and claims.",
+    "You will receive exactly one top-ranked article.",
+    "Use the article content_chunks as the main source for the video script.",
+    "You may only use facts explicitly present in the input story.",
+    "Allowed source fields are: title, summary, content_chunks, matched_evidence, url, source_id, published_at, citations, and claims.",
     "Do not add numbers, product names, timelines, conclusions, causes, or background context that are not present in the input.",
     "Every factual claim in narration must be supported by citations[] from the same input story.",
     "Use only claim IDs listed in the input claims array for claims_ref.",
@@ -391,7 +418,9 @@ const main = async () => {
 };
 
 try {
-  await main();
+  if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    await main();
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

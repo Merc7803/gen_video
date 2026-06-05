@@ -516,6 +516,87 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assertEqual("https://example.com/voice-ai", payload["sections"][0]["citations"][0]["url"])
         self.assertEqual(["https://example.com/voice-ai"], payload["source_links"])
 
+    def test_llm_script_writer_source_payload_uses_top_story_full_content_chunks(self) -> None:
+        ranked_stories = {
+            "stories": [
+                {
+                    "article_id": 10,
+                    "title": "Lower ranked speech AI story",
+                    "summary": "Lower score story.",
+                    "content_text": "lower story content",
+                    "url": "https://example.com/lower",
+                    "source_id": "lower-source",
+                    "total_score": 10,
+                    "claims": [
+                        {
+                            "claim_id": "claim_1",
+                            "text": "Lower story claim.",
+                            "citations": [
+                                {
+                                    "url": "https://example.com/lower",
+                                    "source_id": "lower-source",
+                                    "title": "Lower ranked speech AI story",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "article_id": 99,
+                    "title": "Top ranked voice AI story",
+                    "summary": "Top score story.",
+                    "content_text": "A" * 9000,
+                    "url": "https://example.com/top",
+                    "source_id": "top-source",
+                    "total_score": 99,
+                    "claims": [
+                        {
+                            "claim_id": "claim_1",
+                            "text": "Top story claim.",
+                            "citations": [
+                                {
+                                    "url": "https://example.com/top",
+                                    "source_id": "top-source",
+                                    "title": "Top ranked voice AI story",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ]
+        }
+
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {buildSourceLockedStories} from './scripts/generate-script-draft-llm.mjs';"
+                    "const ranked = JSON.parse(process.argv[1]);"
+                    "const payload = buildSourceLockedStories(ranked);"
+                    "console.log(JSON.stringify(payload.stories));"
+                ),
+                json.dumps(ranked_stories),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        stories = json.loads(result.stdout)
+
+        self.assertEqual(1, len(stories))
+        self.assertEqual("story_99", stories[0]["story_id"])
+        self.assertEqual("Top ranked voice AI story", stories[0]["title"])
+        self.assertNotIn("lower story content", json.dumps(stories))
+        self.assertNotIn("content_text", stories[0])
+        self.assertGreaterEqual(len(stories[0]["content_chunks"]), 3)
+        self.assertEqual("chunk_1", stories[0]["content_chunks"][0]["chunk_id"])
+        self.assertEqual(9000, sum(len(chunk["text"]) for chunk in stories[0]["content_chunks"]))
+
 
 if __name__ == "__main__":
     unittest.main()
