@@ -145,6 +145,377 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("No valid ranked stories", result.stderr)
 
+    def test_llm_script_writer_generates_schema_valid_script_from_source_locked_response(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertEqual(
+            "node scripts/generate-script-draft-llm.mjs",
+            package_json["scripts"]["mvp:v2:generate-script"],
+        )
+        self.assertTrue(generator_script.is_file())
+        self.assertIn("- [x] Thiết kế prompt tạo `ScriptDraft` từ `data/ranked-stories/latest.json`", readme)
+        self.assertIn("- [x] Lưu output vào `data/script-drafts/latest.json`", readme)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "summary": "A speech model update focuses on realtime transcription.",
+                                "content_text": "The article says the model improves realtime transcription for voice AI.",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "published_at": "2026-06-04T08:00:00+00:00",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription for voice AI.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                                "published_at": "2026-06-04T08:00:00+00:00",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Một cập nhật đáng chú ý về AI giọng nói hôm nay.",
+                        "sections": [
+                            {
+                                "section_id": "section_1",
+                                "story_id": "story_42",
+                                "headline": "Voice AI cải thiện transcription realtime",
+                                "narration": "Bản tin đầu tiên nói về một mô hình voice AI cải thiện transcription realtime.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/voice-ai",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Voice AI model improves realtime transcription",
+                                        "published_at": "2026-06-04T08:00:00+00:00",
+                                    }
+                                ],
+                            }
+                        ],
+                        "closing": "Đó là điểm chính của bản tin AI giọng nói hôm nay.",
+                        "source_links": ["https://example.com/voice-ai"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual("Bản tin đầu tiên nói về một mô hình voice AI cải thiện transcription realtime.", payload["sections"][0]["narration"])
+        self.assertEqual(["story_42_claim_1"], payload["sections"][0]["claims_ref"])
+
+    def test_llm_script_writer_rejects_script_with_citation_not_in_ranked_story_input(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Tin mới.",
+                        "sections": [
+                            {
+                                "section_id": "section_1",
+                                "story_id": "story_42",
+                                "headline": "Voice AI",
+                                "narration": "Một claim không được nguồn gốc hỗ trợ.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/invented",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Invented source",
+                                    }
+                                ],
+                            }
+                        ],
+                        "closing": "Hết.",
+                        "source_links": ["https://example.com/invented"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("not present in ranked story input", result.stderr)
+
+    def test_llm_script_writer_accepts_common_script_draft_response_wrapper(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "script_draft": {
+                            "schema_version": "1",
+                            "script_id": "script_mvp_v2_latest",
+                            "language": "vi",
+                            "target_duration_sec": 60,
+                            "hook": "Một cập nhật về AI giọng nói.",
+                            "sections": [
+                                {
+                                    "section_id": "section_1",
+                                    "story_id": "story_42",
+                                    "headline": "Voice AI",
+                                    "narration": "Bài viết nói về mô hình cải thiện transcription realtime.",
+                                    "claims_ref": ["story_42_claim_1"],
+                                    "citations": [
+                                        {
+                                            "url": "https://example.com/voice-ai",
+                                            "source_id": "voice-ai-news",
+                                            "title": "Voice AI model improves realtime transcription",
+                                        }
+                                    ],
+                                }
+                            ],
+                            "closing": "Đó là điểm chính hôm nay.",
+                            "source_links": ["https://example.com/voice-ai"],
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual("script_mvp_v2_latest", payload["script_id"])
+
+    def test_llm_script_writer_repairs_common_section_and_source_link_shape(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Một cập nhật về AI giọng nói.",
+                        "sections": [
+                            {
+                                "headline": "Voice AI",
+                                "narration": "Bài viết nói về mô hình cải thiện transcription realtime.",
+                            }
+                        ],
+                        "closing": "Đó là điểm chính hôm nay.",
+                        "source_links": [
+                            {
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "title": "Voice AI model improves realtime transcription",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual("1", payload["schema_version"])
+        self.assertEqual("section_1", payload["sections"][0]["section_id"])
+        self.assertEqual(["story_42_claim_1"], payload["sections"][0]["claims_ref"])
+        self.assertEqual("https://example.com/voice-ai", payload["sections"][0]["citations"][0]["url"])
+        self.assertEqual(["https://example.com/voice-ai"], payload["source_links"])
+
 
 if __name__ == "__main__":
     unittest.main()

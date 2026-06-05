@@ -154,6 +154,185 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("section_1", result.stderr)
 
+    def test_v2_llm_scene_planner_normalizes_to_schema_with_source_cards(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertEqual(
+            "node scripts/generate-scene-plan-llm.mjs",
+            package_json["scripts"]["mvp:v2:generate-scene-plan"],
+        )
+        self.assertTrue(generator_script.is_file())
+        self.assertIn(
+            "- [x] Thiết kế prompt tạo `ScenePlan` từ `data/script-drafts/latest.json`",
+            readme,
+        )
+        self.assertIn(
+            "- [x] Lưu output vào `data/scene-plans/latest.json`",
+            readme,
+        )
+
+        llm_response = {
+            "scene_plan": {
+                "scenes": [
+                    {
+                        "section_id": "hook",
+                        "visual_type": "hook_card",
+                        "on_screen_text": ["Bản tin AI giọng nói"],
+                        "subtitle_text": "Ba tin Speech AI và Conversational AI đáng chú ý.",
+                    },
+                    {
+                        "section_id": "section_1",
+                        "visual_type": "headline_card",
+                        "on_screen_text": ["Speech AI có bản cập nhật mới"],
+                        "subtitle_text": "Tin thứ 1: Speech AI có bản cập nhật mới.",
+                    },
+                    {
+                        "section_id": "section_2",
+                        "on_screen_text": ["Conversational AI cải thiện phản hồi"],
+                        "subtitle_text": "Tin thứ 2: Conversational AI cải thiện phản hồi.",
+                        "claims_ref": ["claim_2"],
+                    },
+                    {
+                        "section_id": "outro",
+                        "visual_type": "outro_card",
+                        "on_screen_text": ["Tóm tắt nhanh"],
+                        "subtitle_text": "Theo dõi để cập nhật tin AI mới mỗi ngày.",
+                    },
+                ]
+            }
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual("scene_plan_mvp_v2_latest", payload["scene_plan_id"])
+        self.assertEqual("script_mvp_latest", payload["script_id"])
+        self.assertEqual(["hook_card", "article_source_card", "article_source_card", "outro_card"], [
+            scene["visual_type"] for scene in payload["scenes"]
+        ])
+        self.assertEqual(["claim_1"], payload["scenes"][1]["claims_ref"])
+        self.assertEqual(["claim_2"], payload["scenes"][2]["claims_ref"])
+        self.assertEqual("Nguồn: example-source", payload["scenes"][1]["source_card"]["label"])
+        self.assertEqual("Nguồn: example-source-2", payload["scenes"][2]["source_card"]["label"])
+
+    def test_v2_llm_scene_planner_rejects_unknown_claims(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Tin này dùng claim không có trong ScriptDraft.",
+                    "claims_ref": ["claim_from_nowhere"],
+                }
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("claim_from_nowhere", result.stderr)
+        self.assertIn("not present in ScriptDraft input", result.stderr)
+
+    def test_v2_llm_scene_planner_does_not_cross_assign_section_narration(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        script_draft = script_draft_fixture()
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": "Hook từ LLM.",
+                },
+                {
+                    "section_id": "section_2",
+                    "on_screen_text": ["LLM chỉ nhắc tới section 2"],
+                    "subtitle_text": "LLM không được gán câu này sang section 1.",
+                    "claims_ref": ["claim_2"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual(script_draft["sections"][0]["narration"], payload["scenes"][1]["subtitle_text"])
+        self.assertEqual(script_draft["sections"][1]["narration"], payload["scenes"][2]["subtitle_text"])
+        self.assertEqual(["claim_1"], payload["scenes"][1]["claims_ref"])
+        self.assertEqual(["claim_2"], payload["scenes"][2]["claims_ref"])
+
 
 if __name__ == "__main__":
     unittest.main()

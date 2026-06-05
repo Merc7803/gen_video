@@ -975,3 +975,55 @@ Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**,
    - [ ] Thêm metric: input candidates, skipped by crawl window, skipped by cursor, LLM accepted, LLM rejected và acceptance rate
 
    - [ ] Viết test cho lần crawl đầu giới hạn 30 ngày, lần crawl sau dùng cursor, bài relevant, bài không relevant, lỗi LLM và thiếu API key
+
+## MVP v2: Script/Scene Generation
+
+Mục tiêu MVP v2 là tạo được script và scene plan tự nhiên hơn từ các bài đã qua ranking, nhưng LLM chỉ được dùng thông tin có trong bài viết và citation đã lưu. Mọi claim xuất hiện trong script hoặc scene đều phải truy ngược được về nguồn thật.
+
+### TODO
+
+**Script Writer Agent**
+
+- [x] Thiết kế prompt tạo `ScriptDraft` từ `data/ranked-stories/latest.json`
+
+- [x] Ép LLM chỉ được sử dụng `title`, `summary`, `content_text`, `matched_evidence`, `url`, `source_id`, `published_at` và `citations[]` từ bài viết đầu vào
+
+- [x] Cấm LLM thêm số liệu, tên sản phẩm, kết luận hoặc bối cảnh không có trong bài viết
+
+- [x] Bắt buộc mỗi claim trong `ScriptDraft` có `citations[]`
+
+- [x] Validate `ScriptDraft` bằng JSON schema trước khi lưu
+
+- [x] Lưu output vào `data/script-drafts/latest.json`
+
+**Scene Planner Agent**
+
+- [x] Thiết kế prompt tạo `ScenePlan` từ `data/script-drafts/latest.json`
+
+- [x] Ép mỗi scene chỉ dùng các claim đã có citation trong `ScriptDraft`
+
+- [x] Bắt buộc mọi scene dùng claim thực tế phải có source card
+
+- [x] Validate `ScenePlan` bằng JSON schema trước khi render
+
+- [x] Lưu output vào `data/scene-plans/latest.json`
+
+**Citation Guard**
+
+- [ ] Tạo bước kiểm tra claim nào thiếu `citations[]`
+
+- [ ] Tạo bước kiểm tra citation trong script/scene có tồn tại trong ranked story gốc
+
+- [ ] Fail pipeline nếu LLM sinh claim không có nguồn
+
+- [ ] Ghi log các claim bị reject để debug prompt
+
+**End-to-end MVP v2**
+
+- [ ] Cập nhật dry-run command để chạy: ranked stories -> ScriptDraft -> ScenePlan -> voice/SRT -> render MP4
+
+- [ ] Tạo fixture nhỏ gồm 3 bài Speech AI / voice-focused Conversational AI để test script/scene generation
+
+- [ ] Thêm test bảo đảm script/scene không chứa claim ngoài dữ liệu bài viết
+
+- [ ] Thêm test bảo đảm video render dùng đúng scene plan thật và source card thật

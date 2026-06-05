@@ -7,6 +7,38 @@ from pathlib import Path
 
 
 DEFAULT_VOICE = "vi-VN-HoaiMyNeural"
+FALLBACK_VOICES = ("vi-VN-NamMinhNeural",)
+
+
+def _is_no_audio_received(error: Exception) -> bool:
+    return error.__class__.__name__ == "NoAudioReceived"
+
+
+async def _synthesize_once(
+    edge_tts_module: object,
+    text: str,
+    output_path: Path,
+    *,
+    voice: str,
+    srt_output_path: Path | None,
+) -> None:
+    communicate = edge_tts_module.Communicate(text, voice)
+    if srt_output_path is None:
+        await communicate.save(str(output_path))
+        return
+
+    sub_maker = edge_tts_module.SubMaker()
+    with output_path.open("wb") as audio_file:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_file.write(chunk["data"])
+            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
+                sub_maker.feed(chunk)
+
+    srt_output_path.write_text(
+        sub_maker.get_srt(),
+        encoding="utf-8",
+    )
 
 
 async def synthesize_speech(
@@ -25,27 +57,33 @@ async def synthesize_speech(
 
     import edge_tts
 
-    communicate = edge_tts.Communicate(cleaned_text, voice)
     if srt_output_path is None:
-        await communicate.save(str(destination))
-        return destination
+        subtitles_destination = None
+    else:
+        subtitles_destination = Path(srt_output_path)
+        subtitles_destination.parent.mkdir(parents=True, exist_ok=True)
 
-    subtitles_destination = Path(srt_output_path)
-    subtitles_destination.parent.mkdir(parents=True, exist_ok=True)
+    attempted_voices = [voice, *(fallback for fallback in FALLBACK_VOICES if fallback != voice)]
+    last_error: Exception | None = None
 
-    sub_maker = edge_tts.SubMaker()
-    with destination.open("wb") as audio_file:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_file.write(chunk["data"])
-            elif chunk["type"] in ("WordBoundary", "SentenceBoundary"):
-                sub_maker.feed(chunk)
+    for attempted_voice in attempted_voices:
+        try:
+            await _synthesize_once(
+                edge_tts,
+                cleaned_text,
+                destination,
+                voice=attempted_voice,
+                srt_output_path=subtitles_destination,
+            )
+            return destination
+        except Exception as error:
+            if not _is_no_audio_received(error):
+                raise
+            last_error = error
 
-    subtitles_destination.write_text(
-        sub_maker.get_srt(),
-        encoding="utf-8",
-    )
-    return destination
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("speech synthesis failed without an error")
 
 
 def build_parser() -> argparse.ArgumentParser:

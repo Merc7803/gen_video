@@ -1,0 +1,398 @@
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import path from "node:path";
+
+const DEFAULT_INPUT_PATH = "data/ranked-stories/latest.json";
+const DEFAULT_OUTPUT_PATH = "data/script-drafts/latest.json";
+const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
+const DEFAULT_MODEL = "gpt-4o-mini";
+const MAX_STORIES = 3;
+
+const parseArgs = (argv) => {
+  const options = {
+    inputPath: DEFAULT_INPUT_PATH,
+    outputPath: DEFAULT_OUTPUT_PATH,
+    responseFile: null,
+    model: process.env.SCRIPT_WRITER_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL,
+  };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+
+    if (arg === "--input") {
+      options.inputPath = argv[index + 1];
+      index += 1;
+    } else if (arg === "--output") {
+      options.outputPath = argv[index + 1];
+      index += 1;
+    } else if (arg === "--response-file") {
+      options.responseFile = argv[index + 1];
+      index += 1;
+    } else if (arg === "--model") {
+      options.model = argv[index + 1];
+      index += 1;
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+
+  if (!options.inputPath || !options.outputPath) {
+    throw new Error("Missing input or output path");
+  }
+
+  return options;
+};
+
+const readJson = (filePath) => JSON.parse(readFileSync(path.resolve(filePath), "utf-8"));
+
+const normalizeUrl = (value) => {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().replace(/\s+/g, "");
+  try {
+    const url = new URL(normalized);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+};
+
+const cleanText = (value, maxLength = 4000) =>
+  typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, maxLength) : "";
+
+const toStoryId = (story, index) => {
+  const rawId = story.article_id ?? story.story_id ?? `story_${index + 1}`;
+  const normalized = String(rawId)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+  return normalized ? `story_${normalized}`.slice(0, 120) : `story_${index + 1}`;
+};
+
+const toCitation = (value, fallback) => {
+  const url = normalizeUrl(value?.url ?? fallback?.url);
+  const sourceId = cleanText(value?.source_id ?? fallback?.source_id, 120);
+  const title = cleanText(value?.title ?? fallback?.title, 300);
+  const publishedAt = cleanText(value?.published_at ?? fallback?.published_at, 80);
+
+  if (!url || !sourceId || !title) {
+    return null;
+  }
+
+  return {
+    url,
+    source_id: sourceId,
+    title,
+    ...(publishedAt ? {published_at: publishedAt} : {}),
+  };
+};
+
+const collectClaims = (story, storyId, fallbackCitation) => {
+  const claims = Array.isArray(story.claims) ? story.claims : [];
+  return claims
+    .map((claim, index) => {
+      const citations = (Array.isArray(claim.citations) ? claim.citations : [])
+        .map((citation) => toCitation(citation, fallbackCitation))
+        .filter(Boolean);
+      const text = cleanText(claim.text, 800);
+
+      if (!text || citations.length === 0) {
+        return null;
+      }
+
+      const rawClaimId = cleanText(claim.claim_id || `claim_${index + 1}`, 80)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      return {
+        claim_id: `${storyId}_${rawClaimId || `claim_${index + 1}`}`,
+        text,
+        citations,
+      };
+    })
+    .filter(Boolean);
+};
+
+const buildSourceLockedStories = (rankedStories) => {
+  const stories = Array.isArray(rankedStories.stories) ? rankedStories.stories : [];
+  const sourceLockedStories = [];
+  const allowedCitationKeys = new Set();
+  const allowedClaimIds = new Set();
+
+  for (const story of stories) {
+    if (sourceLockedStories.length >= MAX_STORIES) {
+      break;
+    }
+
+    const storyId = toStoryId(story, sourceLockedStories.length);
+    const fallbackCitation = toCitation(story, story);
+    if (!fallbackCitation) {
+      continue;
+    }
+
+    const claims = collectClaims(story, storyId, fallbackCitation);
+    if (claims.length === 0) {
+      continue;
+    }
+
+    for (const claim of claims) {
+      allowedClaimIds.add(claim.claim_id);
+      for (const citation of claim.citations) {
+        allowedCitationKeys.add(citationKey(citation));
+      }
+    }
+
+    sourceLockedStories.push({
+      story_id: storyId,
+      title: cleanText(story.title, 300),
+      summary: cleanText(story.summary, 800),
+      content_text: cleanText(story.content_text, 4000),
+      matched_evidence: Array.isArray(story.matched_evidence)
+        ? story.matched_evidence.map((item) => cleanText(item, 500)).filter(Boolean)
+        : [],
+      url: fallbackCitation.url,
+      source_id: fallbackCitation.source_id,
+      published_at: cleanText(story.published_at || fallbackCitation.published_at, 80),
+      citations: [fallbackCitation],
+      claims,
+    });
+  }
+
+  if (sourceLockedStories.length === 0) {
+    throw new Error("No valid ranked stories with complete citations were found");
+  }
+
+  return {stories: sourceLockedStories, allowedCitationKeys, allowedClaimIds};
+};
+
+const buildPrompt = () =>
+  [
+    "You are the Script Writer Agent for a Vietnamese short news video.",
+    "Create a ScriptDraft JSON object that conforms to schema_version 1.",
+    "You may only use facts explicitly present in the input stories.",
+    "Allowed source fields are: title, summary, content_text, matched_evidence, url, source_id, published_at, citations, and claims.",
+    "Do not add numbers, product names, timelines, conclusions, causes, or background context that are not present in the input.",
+    "Every factual claim in narration must be supported by citations[] from the same input story.",
+    "Use only claim IDs listed in the input claims array for claims_ref.",
+    "Use Vietnamese with tone marks.",
+    "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
+    "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, and source_links.",
+    "Return strict JSON only. Do not include markdown.",
+  ].join(" ");
+
+const citationKey = (citation) => `${normalizeUrl(citation?.url) || ""}|${cleanText(citation?.source_id, 120)}`;
+
+const parseOpenAIResponseJson = (data) => {
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    return JSON.parse(data.output_text);
+  }
+
+  for (const item of data.output || []) {
+    for (const content of item.content || []) {
+      if (typeof content.text === "string" && content.text.trim()) {
+        return JSON.parse(content.text);
+      }
+    }
+  }
+
+  throw new Error("OpenAI response did not contain JSON text");
+};
+
+const unwrapScriptDraft = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+
+  for (const key of ["script_draft", "scriptDraft", "draft", "ScriptDraft", "script"]) {
+    if (value[key] && typeof value[key] === "object" && !Array.isArray(value[key])) {
+      return value[key];
+    }
+  }
+
+  return value;
+};
+
+const citationsForClaimIds = (claimIds, sourceStory) => {
+  const claimById = new Map((sourceStory?.claims || []).map((claim) => [claim.claim_id, claim]));
+  const citations = [];
+  const seen = new Set();
+
+  for (const claimId of claimIds) {
+    const claim = claimById.get(claimId);
+    for (const citation of claim?.citations || []) {
+      const key = citationKey(citation);
+      if (!seen.has(key)) {
+        citations.push(citation);
+        seen.add(key);
+      }
+    }
+  }
+
+  return citations;
+};
+
+const normalizeClaimsRef = (section, sourceStory) => {
+  const claimsRef = Array.isArray(section.claims_ref)
+    ? section.claims_ref.map((claimId) => cleanText(claimId, 120)).filter(Boolean)
+    : [];
+
+  if (claimsRef.length > 0) {
+    return claimsRef;
+  }
+
+  return (sourceStory?.claims || []).map((claim) => claim.claim_id).filter(Boolean);
+};
+
+const normalizeCitationArray = (value) => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.map((citation) => toCitation(citation, citation)).filter(Boolean);
+};
+
+const normalizeScriptDraft = (value, sourceLockedStories) => {
+  const scriptDraft = unwrapScriptDraft(value);
+  const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
+  const normalizedSections = sections.map((section, index) => {
+    const sourceStory = sourceLockedStories[index] || sourceLockedStories[0];
+    const claimsRef = normalizeClaimsRef(section, sourceStory);
+    const citations = normalizeCitationArray(section.citations);
+    const sourceCitations = citationsForClaimIds(claimsRef, sourceStory);
+
+    return {
+      section_id: cleanText(section.section_id, 120) || `section_${index + 1}`,
+      story_id: cleanText(section.story_id, 120) || sourceStory?.story_id || `story_${index + 1}`,
+      headline: cleanText(section.headline || section.title || sourceStory?.title, 160),
+      narration: cleanText(section.narration || section.text || section.script || sourceStory?.claims?.[0]?.text || sourceStory?.summary, 1000),
+      claims_ref: claimsRef,
+      citations: citations.length > 0 ? citations : sourceCitations,
+    };
+  });
+  const sourceLinks = Array.isArray(scriptDraft.source_links)
+    ? scriptDraft.source_links
+        .map((sourceLink) => (typeof sourceLink === "string" ? normalizeUrl(sourceLink) : normalizeUrl(sourceLink?.url)))
+        .filter(Boolean)
+    : [...new Set(normalizedSections.flatMap((section) => section.citations.map((citation) => citation.url)))];
+
+  return {
+    schema_version: String(scriptDraft.schema_version || "1"),
+    script_id: cleanText(scriptDraft.script_id, 120) || "script_mvp_v2_latest",
+    language: cleanText(scriptDraft.language, 8) || "vi",
+    target_duration_sec: Number.isInteger(scriptDraft.target_duration_sec) ? scriptDraft.target_duration_sec : 60,
+    hook: cleanText(scriptDraft.hook, 280) || "Ba tin AI giọng nói đáng chú ý hôm nay.",
+    sections: normalizedSections,
+    closing: cleanText(scriptDraft.closing, 280) || "Đó là những điểm chính của bản tin hôm nay.",
+    source_links: [...new Set(sourceLinks)],
+  };
+};
+
+const callOpenAI = async ({model, sourceLockedStories}) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    throw new Error("OPENAI_API_KEY is required for Script Writer Agent");
+  }
+
+  const response = await fetch(OPENAI_RESPONSES_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      input: [
+        {role: "system", content: buildPrompt()},
+        {role: "user", content: JSON.stringify({stories: sourceLockedStories})},
+      ],
+      text: {format: {type: "json_object"}},
+      store: false,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`OpenAI Script Writer request failed: ${response.status} ${await response.text()}`);
+  }
+
+  return parseOpenAIResponseJson(await response.json());
+};
+
+const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds}) => {
+  const errors = [];
+  const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
+
+  if (scriptDraft.schema_version !== "1") {
+    errors.push("ScriptDraft schema_version must be 1");
+  }
+  if (scriptDraft.language !== "vi") {
+    errors.push("ScriptDraft language must be vi");
+  }
+  if (sections.length === 0) {
+    errors.push("ScriptDraft must contain at least one section");
+  }
+
+  for (const section of sections) {
+    const sectionId = section.section_id || "(missing section_id)";
+    const claimsRef = Array.isArray(section.claims_ref) ? section.claims_ref : [];
+    const citations = Array.isArray(section.citations) ? section.citations : [];
+
+    if (claimsRef.length === 0) {
+      errors.push(`ScriptDraft section ${sectionId} has no claims_ref`);
+    }
+    if (citations.length === 0) {
+      errors.push(`ScriptDraft section ${sectionId} has no citations`);
+    }
+
+    for (const claimId of claimsRef) {
+      if (!allowedClaimIds.has(claimId)) {
+        errors.push(`ScriptDraft section ${sectionId} claim ${claimId} is not present in ranked story input`);
+      }
+    }
+
+    for (const citation of citations) {
+      if (!allowedCitationKeys.has(citationKey(citation))) {
+        errors.push(`ScriptDraft section ${sectionId} citation ${citation.url || "(missing url)"} is not present in ranked story input`);
+      }
+    }
+  }
+
+  const sourceLinks = Array.isArray(scriptDraft.source_links) ? scriptDraft.source_links : [];
+  for (const sourceLink of sourceLinks) {
+    const normalized = normalizeUrl(sourceLink);
+    const matchesCitation = [...allowedCitationKeys].some((key) => key.startsWith(`${normalized}|`));
+    if (!matchesCitation) {
+      errors.push(`ScriptDraft source link ${sourceLink} is not present in ranked story input`);
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`ScriptDraft validation failed:\n${errors.map((error) => `- ${error}`).join("\n")}`);
+  }
+};
+
+const main = async () => {
+  const options = parseArgs(process.argv.slice(2));
+  const {stories, allowedCitationKeys, allowedClaimIds} = buildSourceLockedStories(readJson(options.inputPath));
+  const scriptDraft = options.responseFile ? readJson(options.responseFile) : await callOpenAI({model: options.model, sourceLockedStories: stories});
+
+  const normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories);
+  validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds});
+
+  const outputPath = path.resolve(options.outputPath);
+  mkdirSync(path.dirname(outputPath), {recursive: true});
+  writeFileSync(outputPath, `${JSON.stringify(normalizedScriptDraft, null, 2)}\n`, "utf-8");
+  console.log(`Generated LLM ScriptDraft with ${normalizedScriptDraft.sections.length} section(s): ${options.outputPath}`);
+};
+
+try {
+  await main();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+}

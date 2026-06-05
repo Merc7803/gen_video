@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from pipelines.voice.edge_tts import (
     DEFAULT_VOICE,
+    FALLBACK_VOICES,
     main,
     synthesize_speech,
 )
@@ -42,6 +43,24 @@ class FakeSubMaker:
 
     def get_srt(self) -> str:
         return "1\n00:00:00,000 --> 00:00:01,000\nXin chao\n"
+
+
+class NoAudioReceived(Exception):
+    pass
+
+
+class FailingThenWorkingCommunicate(FakeCommunicate):
+    async def stream(self):
+        if self.calls[-1][1] == DEFAULT_VOICE:
+            raise NoAudioReceived("No audio was received")
+
+        yield {"type": "audio", "data": b"fallback-audio"}
+        yield {
+            "type": "SentenceBoundary",
+            "offset": 0,
+            "duration": 10000000,
+            "text": "Xin chao",
+        }
 
 
 class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -97,6 +116,35 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 FakeSubMaker.fed_chunks,
             )
+
+    async def test_synthesize_speech_falls_back_when_default_voice_returns_no_audio(
+        self,
+    ) -> None:
+        edge_tts_module = SimpleNamespace(
+            Communicate=FailingThenWorkingCommunicate,
+            SubMaker=FakeSubMaker,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audio_path = Path(temp_dir) / "audio" / "voice.mp3"
+            srt_path = Path(temp_dir) / "subtitles" / "voice.srt"
+
+            with patch.dict(sys.modules, {"edge_tts": edge_tts_module}):
+                result = await synthesize_speech(
+                    "Xin chao MVP",
+                    audio_path,
+                    srt_output_path=srt_path,
+                )
+
+            self.assertEqual(audio_path, result)
+            self.assertEqual(b"fallback-audio", audio_path.read_bytes())
+        self.assertEqual(
+            [
+                ("Xin chao MVP", DEFAULT_VOICE),
+                ("Xin chao MVP", FALLBACK_VOICES[0]),
+            ],
+            FakeCommunicate.calls,
+        )
 
     async def test_synthesize_speech_rejects_empty_text(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
