@@ -875,10 +875,17 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Ranking chỉ nhận các bài đã pass LLM relevance gate
 - [x] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
 - [x] Ép mọi claim phải có `citations[]`
-- [ ] Cải thiện ranking để ưu tiên bài có `matched_evidence` rõ về voice/speech/conversation thay vì AI chung chung
-- [ ] Thêm CLI/dashboard xem top stories trước khi render: title, source, score, topic, confidence, reason và citation
-- [ ] Thêm command xuất `data/ranked-stories/preview.md` để review thủ công nhanh
-- [ ] Thêm eval set cho ranking để đo precision của top 1/top 3
+- [x] Cải thiện ranking để ưu tiên bài có `matched_evidence` rõ về voice/speech/conversation thay vì AI chung chung
+- [x] Chuyển Ranking Agent sang LLM-first ranking, dùng LLM chọn bài đáng làm video nhất thay vì rule-based scoring
+- [x] Thiết kế prompt ranking để LLM nhận các bài đã pass Relevance Filter Agent và chỉ được chọn bài nằm trong input
+- [x] Tạo schema JSON cố định cho LLM ranking output gồm `article_id`, `rank`, `video_worthiness_score`, `topic_fit_score`, `newsworthiness_score`, `evidence_score`, `freshness_score`, `reason`, `best_angle` và `risks`
+- [x] Giới hạn input ranking ở tối đa N bài đã pass relevance để kiểm soát token/cost nhưng không dùng rule-based scoring để chọn top cuối
+- [x] Validate LLM ranking output: `article_id` phải tồn tại trong input, bài được chọn phải có `citations[]` và `matched_evidence`
+- [x] Ghi raw LLM ranking run vào `data/llm-runs/<run_id>/ranking-agent/<item_id>.json`
+- [x] Ghi kết quả LLM ranking vào `data/ranked-stories/latest.json` theo format hiện có để các agent sau không bị vỡ luồng
+- [x] Thêm CLI/dashboard xem top stories trước khi render: title, source, score, topic, confidence, reason và citation
+- [x] Thêm command xuất `data/ranked-stories/preview.md` để review thủ công nhanh
+- [x] Thêm eval set cho ranking để đo precision của top 1/top 3
 
 ### 6. Script Writer Agent
 

@@ -3,10 +3,15 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Protocol
+
+import httpx
+
+from crawling_agent.storage.llm_runs import LLMRunRecord, LLMRunStore
 
 
 SPEECH_KEYWORDS = {
@@ -48,6 +53,22 @@ WEIGHTS = {
 }
 MIN_RELEVANCE_GATE_CONFIDENCE = 0.7
 LLM_RELEVANCE_TOPICS = {"speech_ai", "conversational_ai"}
+DEFAULT_RANKING_MODEL = "gpt-4o-mini"
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
+MAX_LLM_CANDIDATE_TEXT_CHARS = 2000
+
+
+class LLMRankingConfigurationError(RuntimeError):
+    pass
+
+
+class LLMRankingResponseError(ValueError):
+    pass
+
+
+class RankingClient(Protocol):
+    def rank(self, *, model: str, prompt: str, payload: dict[str, Any]) -> dict[str, Any]:
+        pass
 
 
 @dataclass(frozen=True)
@@ -63,9 +84,15 @@ class RankedStory:
     scores: dict[str, float]
     reasons: list[str]
     claims: list[dict[str, Any]]
+    rank: int | None = None
+    topic: str | None = None
+    confidence: float | None = None
+    matched_evidence: list[str] | None = None
+    best_angle: str | None = None
+    risks: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "article_id": self.article_id,
             "title": self.title,
             "url": self.url,
@@ -78,6 +105,19 @@ class RankedStory:
             "reasons": self.reasons,
             "claims": self.claims,
         }
+        if self.rank is not None:
+            payload["rank"] = self.rank
+        if self.topic is not None:
+            payload["topic"] = self.topic
+        if self.confidence is not None:
+            payload["confidence"] = self.confidence
+        if self.matched_evidence is not None:
+            payload["matched_evidence"] = self.matched_evidence
+        if self.best_angle is not None:
+            payload["best_angle"] = self.best_angle
+        if self.risks is not None:
+            payload["risks"] = self.risks
+        return payload
 
 
 @dataclass(frozen=True)
@@ -144,6 +184,76 @@ def rank_articles(
     )
 
 
+def rank_articles_with_llm(
+    articles: list[dict[str, Any]],
+    sources_by_id: dict[str, dict[str, Any]],
+    *,
+    client: RankingClient,
+    model: str = DEFAULT_RANKING_MODEL,
+    top: int = 3,
+    candidate_limit: int = 20,
+    run_id: str | None = None,
+    audit_store: LLMRunStore | None = None,
+) -> RankedStorySet:
+    eligible_articles = [
+        article
+        for article in articles
+        if _passes_llm_relevance_gate(article) and _claim_candidates(article) and _matched_evidence(article)
+    ]
+    limited_articles = _limit_llm_candidates(eligible_articles, candidate_limit)
+    prompt = build_llm_ranking_prompt(top=top)
+    prompt_input = build_llm_ranking_payload(limited_articles, sources_by_id, top=top)
+    started = time.perf_counter()
+    data: dict[str, Any] | None = None
+    try:
+        data = client.rank(model=model, prompt=prompt, payload=prompt_input)
+        ranked = _ranked_from_llm_response(
+            data,
+            articles=limited_articles,
+            input_count=len(articles),
+            eligible_count=len(eligible_articles),
+            top=top,
+        )
+        validation = {"ok": True, "errors": []}
+    except Exception as exc:
+        validation = {"ok": False, "errors": [str(exc)], "error_type": type(exc).__name__}
+        if audit_store and run_id:
+            audit_store.record(
+                LLMRunRecord(
+                    run_id=run_id,
+                    agent="ranking-agent",
+                    item_id="top-stories",
+                    model=model,
+                    prompt_input=prompt_input,
+                    raw_response=data or {},
+                    normalized_output=None,
+                    validation=validation,
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
+            )
+        raise
+
+    if audit_store and run_id:
+        audit_store.record(
+            LLMRunRecord(
+                run_id=run_id,
+                agent="ranking-agent",
+                item_id="top-stories",
+                model=model,
+                prompt_input=prompt_input,
+                raw_response=data,
+                normalized_output={
+                    "schema_version": "1",
+                    "filter_policy": ranked.filter_policy,
+                    "stories": [story.to_dict() for story in ranked.stories],
+                },
+                validation=validation,
+                latency_ms=int((time.perf_counter() - started) * 1000),
+            )
+        )
+    return ranked
+
+
 def write_ranked_stories(ranked: RankedStorySet, output_path: str | Path) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -157,6 +267,126 @@ def write_ranked_stories(ranked: RankedStorySet, output_path: str | Path) -> Non
         "stories": [story.to_dict() for story in ranked.stories],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def write_ranked_preview(ranked: RankedStorySet, output_path: str | Path) -> None:
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# Ranked Stories Preview",
+        "",
+        f"- Filter policy: `{ranked.filter_policy}`",
+        f"- Input articles: {ranked.input_count}",
+        f"- Eligible articles: {ranked.eligible_count}",
+        f"- Filtered out: {ranked.filtered_out_count}",
+        f"- Ranked stories: {len(ranked.stories)}",
+        "",
+    ]
+    for story in ranked.stories:
+        payload = story.to_dict()
+        citation = story.claims[0]["citations"][0] if story.claims and story.claims[0].get("citations") else {}
+        lines.extend(
+            [
+                f"## #{payload.get('rank') or len(lines)} {story.title}",
+                "",
+                f"- Source: `{story.source_id}`",
+                f"- Score: {story.total_score}",
+                f"- Topic: `{payload.get('topic', '')}`",
+                f"- Confidence: {payload.get('confidence', '')}",
+                f"- Reason: {story.reasons[0] if story.reasons else ''}",
+                f"- Best angle: {payload.get('best_angle', '')}",
+                f"- Citation: {citation.get('url', story.url)}",
+                f"- Matched evidence: {'; '.join(payload.get('matched_evidence') or [])}",
+                "",
+            ]
+        )
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def evaluate_ranking_precision(ranked_article_ids: list[int], relevant_article_ids: set[int]) -> dict[str, float | int]:
+    top_one = ranked_article_ids[:1]
+    top_three = ranked_article_ids[:3]
+    return {
+        "precision_at_1": _precision(top_one, relevant_article_ids),
+        "precision_at_3": _precision(top_three, relevant_article_ids),
+        "evaluated_count": len(top_three),
+    }
+
+
+class OpenAIRankingClient:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        timeout_seconds: float = 90.0,
+        max_attempts: int = 2,
+        retry_delay_seconds: float = 0.5,
+        progress_callback: Callable[[str], None] | None = None,
+    ) -> None:
+        if not api_key:
+            raise LLMRankingConfigurationError("OPENAI_API_KEY is required for LLM ranking")
+        self.api_key = api_key
+        self.timeout_seconds = timeout_seconds
+        self.max_attempts = max(1, max_attempts)
+        self.retry_delay_seconds = max(0.0, retry_delay_seconds)
+        self.progress_callback = progress_callback
+
+    def rank(self, *, model: str, prompt: str, payload: dict[str, Any]) -> dict[str, Any]:
+        for attempt in range(1, self.max_attempts + 1):
+            if self.progress_callback:
+                self.progress_callback(f"OpenAI ranking request attempt {attempt}/{self.max_attempts}")
+            try:
+                response = httpx.post(
+                    OPENAI_RESPONSES_URL,
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json={
+                        "model": model,
+                        "input": [
+                            {"role": "system", "content": prompt},
+                            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                        ],
+                        "text": {"format": {"type": "json_object"}},
+                    },
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+                return _extract_response_json(response.json())
+            except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
+                if attempt >= self.max_attempts or not _is_retryable_openai_error(exc):
+                    raise
+                if self.retry_delay_seconds:
+                    time.sleep(self.retry_delay_seconds)
+        raise RuntimeError("OpenAI ranking exhausted retry attempts")
+
+
+def build_llm_ranking_prompt(*, top: int = 3) -> str:
+    return (
+        "You are the Ranking Agent for a short-form video news MVP about Speech AI and "
+        "voice-focused Conversational AI. Rank only articles from the provided input. "
+        f"Return the top {top} articles that are most worth turning into a 60-90 second video. "
+        "Prefer articles with concrete matched_evidence about voice, speech recognition, "
+        "text-to-speech, audio AI, voice agents, voice interfaces, or spoken conversation. "
+        "Do not prefer generic AI, generic LLM, text-only chatbot, funding, infrastructure, "
+        "or broad agent stories unless the provided evidence clearly ties them to voice/speech. "
+        "Return strict JSON with exactly one key ranked_items. ranked_items must be an array "
+        "of objects with article_id, rank, video_worthiness_score, topic_fit_score, "
+        "newsworthiness_score, evidence_score, freshness_score, reason, best_angle, and risks. "
+        "All score fields must be numbers from 0 to 1. risks must be an array of strings."
+    )
+
+
+def build_llm_ranking_payload(
+    articles: list[dict[str, Any]],
+    sources_by_id: dict[str, dict[str, Any]],
+    *,
+    top: int = 3,
+) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "task": "rank_top_video_stories",
+        "top": top,
+        "candidates": [_llm_candidate_payload(article, sources_by_id.get(str(article.get("source_id")))) for article in articles],
+    }
 
 
 def _ranked_story(article: dict[str, Any], scores: dict[str, float]) -> RankedStory:
@@ -174,6 +404,79 @@ def _ranked_story(article: dict[str, Any], scores: dict[str, float]) -> RankedSt
         scores=rounded_scores,
         reasons=_reasons(rounded_scores),
         claims=_claim_candidates(article),
+    )
+
+
+def _ranked_from_llm_response(
+    data: dict[str, Any],
+    *,
+    articles: list[dict[str, Any]],
+    input_count: int,
+    eligible_count: int,
+    top: int,
+) -> RankedStorySet:
+    if not isinstance(data, dict):
+        raise LLMRankingResponseError("LLM ranking response must be an object")
+    items = data.get("ranked_items")
+    if not isinstance(items, list):
+        raise LLMRankingResponseError("LLM ranking response must include ranked_items array")
+
+    article_by_id = {int(article.get("article_id") or article["id"]): article for article in articles}
+    selected: list[RankedStory] = []
+    seen: set[int] = set()
+    for fallback_rank, item in enumerate(items[:top], start=1):
+        if not isinstance(item, dict):
+            raise LLMRankingResponseError("ranked_items entries must be objects")
+        article_id = _parse_article_id(item.get("article_id"))
+        if article_id not in article_by_id:
+            raise LLMRankingResponseError(f"article_id {article_id} is not present in ranking input")
+        if article_id in seen:
+            raise LLMRankingResponseError(f"article_id {article_id} is duplicated in ranking output")
+        seen.add(article_id)
+        article = article_by_id[article_id]
+        claims = _claim_candidates(article)
+        evidence = _matched_evidence(article)
+        if not claims:
+            raise LLMRankingResponseError(f"article_id {article_id} has no citations")
+        if not evidence:
+            raise LLMRankingResponseError(f"article_id {article_id} has no matched_evidence")
+        scores = {
+            "video_worthiness": _parse_unit_score(item.get("video_worthiness_score"), "video_worthiness_score"),
+            "topic_fit": _parse_unit_score(item.get("topic_fit_score"), "topic_fit_score"),
+            "newsworthiness": _parse_unit_score(item.get("newsworthiness_score"), "newsworthiness_score"),
+            "evidence": _parse_unit_score(item.get("evidence_score"), "evidence_score"),
+            "freshness": _parse_unit_score(item.get("freshness_score"), "freshness_score"),
+        }
+        decision = _relevance_decision(article) or {}
+        selected.append(
+            RankedStory(
+                article_id=article_id,
+                title=str(article["title"]),
+                url=str(article["url"]),
+                source_id=str(article["source_id"]),
+                summary=str(article.get("summary") or ""),
+                content_text=str(article.get("content_text") or ""),
+                published_at=str(article.get("published_at") or ""),
+                total_score=round(scores["video_worthiness"] * 100, 2),
+                scores=scores,
+                reasons=[_required_string(item.get("reason"), "reason")],
+                claims=claims,
+                rank=_parse_rank(item.get("rank"), fallback_rank),
+                topic=str(decision.get("topic_scope") or decision.get("topic") or ""),
+                confidence=_decision_confidence(decision),
+                matched_evidence=evidence,
+                best_angle=_required_string(item.get("best_angle"), "best_angle"),
+                risks=_string_list(item.get("risks"), "risks"),
+            )
+        )
+
+    selected.sort(key=lambda story: story.rank or 999)
+    return RankedStorySet(
+        stories=selected,
+        input_count=input_count,
+        eligible_count=eligible_count,
+        filtered_out_count=input_count - eligible_count,
+        filter_policy="llm_first_speech_conversation_ai",
     )
 
 
@@ -222,6 +525,115 @@ def _citation(article: dict[str, Any]) -> dict[str, str] | None:
     if published_at:
         citation["published_at"] = published_at
     return citation
+
+
+def _llm_candidate_payload(article: dict[str, Any], source: dict[str, Any] | None) -> dict[str, Any]:
+    decision = _relevance_decision(article) or {}
+    return {
+        "article_id": int(article.get("article_id") or article["id"]),
+        "title": str(article.get("title") or ""),
+        "summary": str(article.get("summary") or ""),
+        "content_text": _clip(str(article.get("content_text") or ""), MAX_LLM_CANDIDATE_TEXT_CHARS),
+        "source_id": str(article.get("source_id") or ""),
+        "source_name": str((source or {}).get("name") or ""),
+        "published_at": str(article.get("published_at") or ""),
+        "url": str(article.get("url") or ""),
+        "topic": str(decision.get("topic") or ""),
+        "topic_scope": str(decision.get("topic_scope") or ""),
+        "confidence": _decision_confidence(decision),
+        "reason": str(decision.get("reason") or ""),
+        "matched_evidence": _matched_evidence(article),
+        "citations": [_citation(article)] if _citation(article) else [],
+        "claims": _claim_candidates(article),
+    }
+
+
+def _limit_llm_candidates(articles: list[dict[str, Any]], candidate_limit: int) -> list[dict[str, Any]]:
+    limit = max(1, candidate_limit)
+    return sorted(articles, key=_candidate_sort_timestamp, reverse=True)[:limit]
+
+
+def _candidate_sort_timestamp(article: dict[str, Any]) -> str:
+    return str(article.get("published_at") or article.get("discovered_at") or "")
+
+
+def _matched_evidence(article: dict[str, Any]) -> list[str]:
+    decision = _relevance_decision(article) or {}
+    evidence = decision.get("matched_evidence")
+    if not isinstance(evidence, list):
+        return []
+    return [str(item).strip() for item in evidence if str(item).strip()]
+
+
+def _parse_article_id(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise LLMRankingResponseError("article_id must be an integer")
+    return value
+
+
+def _parse_rank(value: Any, fallback: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return fallback
+    return value
+
+
+def _parse_unit_score(value: Any, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise LLMRankingResponseError(f"{field_name} must be a number from 0 to 1")
+    score = float(value)
+    if score < 0.0 or score > 1.0:
+        raise LLMRankingResponseError(f"{field_name} must be a number from 0 to 1")
+    return round(score, 4)
+
+
+def _required_string(value: Any, field_name: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise LLMRankingResponseError(f"{field_name} is required")
+    return text
+
+
+def _string_list(value: Any, field_name: str) -> list[str]:
+    if not isinstance(value, list):
+        raise LLMRankingResponseError(f"{field_name} must be an array")
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _clip(value: str, max_chars: int) -> str:
+    text = value.strip()
+    return text if len(text) <= max_chars else text[: max_chars - 1].rstrip() + "…"
+
+
+def _precision(predicted_ids: list[int], relevant_ids: set[int]) -> float:
+    if not predicted_ids:
+        return 0.0
+    return sum(1 for article_id in predicted_ids if article_id in relevant_ids) / len(predicted_ids)
+
+
+def _extract_response_json(response_payload: dict[str, Any]) -> dict[str, Any]:
+    for item in response_payload.get("output", []):
+        for content in item.get("content", []):
+            text = content.get("text")
+            if isinstance(text, str) and text.strip():
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict):
+                    raise LLMRankingResponseError("OpenAI ranking response text must decode to a JSON object")
+                return parsed
+    output_text = response_payload.get("output_text")
+    if isinstance(output_text, str) and output_text.strip():
+        parsed = json.loads(output_text)
+        if not isinstance(parsed, dict):
+            raise LLMRankingResponseError("OpenAI ranking response text must decode to a JSON object")
+        return parsed
+    raise LLMRankingResponseError("OpenAI ranking response did not include JSON text")
+
+
+def _is_retryable_openai_error(exc: Exception) -> bool:
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in {429, 500, 502, 503, 504}
+    return False
 
 
 def _all_claims_have_citations(claims: list[Any]) -> bool:

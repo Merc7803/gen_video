@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "description": "Small offline eval set for MVP v3 LLM-first ranking precision.",
+  "items": [
+    {
+      "article_id": 1,
+      "label": "speech_ai",
+      "title": "Speech AI system improves real-time transcription latency",
+      "expected_relevant": true,
+      "expected_top_candidate": true,
+      "matched_evidence": [
+        "real-time transcription latency",
+        "speech recognition model"
+      ]
+    },
+    {
+      "article_id": 2,
+      "label": "voice_conversation_ai",
+      "title": "Voice agent handles customer calls with lower interruption rate",
+      "expected_relevant": true,
+      "expected_top_candidate": true,
+      "matched_evidence": [
+        "voice agent handles customer calls",
+        "spoken conversation"
+      ]
+    },
+    {
+      "article_id": 3,
+      "label": "generic_ai",
+      "title": "Enterprise AI platform adds workflow automation",
+      "expected_relevant": false,
+      "expected_top_candidate": false,
+      "matched_evidence": []
+    },
+    {
+      "article_id": 4,
+      "label": "out_of_scope",
+      "title": "Cloud storage pricing changes for developers",
+      "expected_relevant": false,
+      "expected_top_candidate": false,
+      "matched_evidence": []
+    }
+  ]
+}
