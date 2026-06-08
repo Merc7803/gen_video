@@ -1,0 +1,56 @@
+{
+  "schema_version": "1",
+  "input_count": 3,
+  "eligible_count": 2,
+  "filtered_out_count": 1,
+  "stories": [
+    {
+      "fixture_type": "speech_ai",
+      "story_id": "story_speech_ai",
+      "article_id": 101,
+      "rank": 1,
+      "title": "New low-latency speech recognition model launches",
+      "url": "https://example.com/speech-ai-model",
+      "source_id": "fixture-speech-ai",
+      "summary": "A speech recognition model improves multilingual transcription latency.",
+      "reasons": [
+        "Clear Speech AI story with measurable voice technology angle."
+      ],
+      "citations": [
+        {
+          "url": "https://example.com/speech-ai-model",
+          "source_id": "fixture-speech-ai",
+          "title": "New low-latency speech recognition model launches"
+        }
+      ]
+    },
+    {
+      "fixture_type": "voice_focused_conversational_ai",
+      "story_id": "story_voice_agent",
+      "article_id": 102,
+      "rank": 2,
+      "title": "Voice agent handles natural customer conversations",
+      "url": "https://example.com/voice-agent",
+      "source_id": "fixture-voice-agent",
+      "summary": "A voice-focused conversational AI agent handles spoken customer support calls.",
+      "reasons": ["Strong voice interface and conversational AI angle."],
+      "citations": [
+        {
+          "url": "https://example.com/voice-agent",
+          "source_id": "fixture-voice-agent",
+          "title": "Voice agent handles natural customer conversations"
+        }
+      ]
+    },
+    {
+      "fixture_type": "noise",
+      "story_id": "story_generic_ai",
+      "article_id": 103,
+      "rank": 3,
+      "title": "Generic AI infrastructure funding update",
+      "source_id": "fixture-noise",
+      "summary": "A generic AI infrastructure story without a voice or speech angle.",
+      "reasons": ["Noise fixture: should not become a video story."]
+    }
+  ]
+}

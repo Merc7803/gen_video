@@ -945,11 +945,11 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 
 - [x] Kiểm tra video duration trong ngưỡng mục tiêu
 - [x] Kiểm tra claim nào không có citation
-- [ ] Tạo end-to-end dry-run command chạy từ crawl/filter/rank đến render MP4
-- [ ] Dry-run phải in ra summary: số candidate, accepted, rejected, top story, script sections, scenes, duration và output path
-- [ ] Fail pipeline nếu script/scene có claim không có citation hoặc citation không tồn tại trong ranked story gốc
-- [ ] Tạo fixture nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI và bài nhiễu để test end-to-end offline
-- [ ] Thêm command `npm run mvp:v3:dry-run`
+- [x] Tạo end-to-end dry-run command chạy từ crawl/filter/rank đến render MP4
+- [x] Dry-run phải in ra summary: số candidate, accepted, rejected, top story, script sections, scenes, duration và output path
+- [x] Fail pipeline nếu script/scene có claim không có citation hoặc citation không tồn tại trong ranked story gốc
+- [x] Tạo fixture nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI và bài nhiễu để test end-to-end offline
+- [x] Thêm command `npm run mvp:v3:dry-run`
 
 ### Cách chạy thủ công hiện tại
 
