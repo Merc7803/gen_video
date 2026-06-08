@@ -12,7 +12,7 @@ from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
 from crawling_agent.extraction import ArticleLLMPayload
 from crawling_agent.extraction.article import ExtractedArticle, extract_article_html
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
-from crawling_agent.ingestion.crawl_window import apply_crawl_window, commit_crawl_window_cursor
+from crawling_agent.ingestion.crawl_window import INITIAL_CRAWL_WINDOW_DAYS, apply_crawl_window, commit_crawl_window_cursor
 from crawling_agent.ingestion.fetch import FetchPolicy, WebFetchResponse, WebFetcher
 from crawling_agent.relevance import ArticleRelevanceDecision, RelevanceFilterAgent, RelevanceFilterConfig
 from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
@@ -48,9 +48,17 @@ class CrawlRunner:
         relevance_filter_agent: RelevanceGate | None = None,
         article_fetcher: ArticleFetcher | None = None,
         article_extractor: Callable[..., ExtractedArticle] = extract_article_html,
+        source_filter: str | None = None,
+        crawl_window_days: int = INITIAL_CRAWL_WINDOW_DAYS,
+        use_source_cursor: bool = True,
+        commit_source_cursor: bool = True,
     ) -> None:
         self.settings = settings
         self.show_progress = show_progress
+        self.source_filter = source_filter
+        self.crawl_window_days = crawl_window_days
+        self.use_source_cursor = use_source_cursor
+        self.commit_source_cursor = commit_source_cursor
         self.adapters: dict[str, SourceAdapter] = {
             "rss": RSSAdapter(settings.http_timeout_seconds, settings.http_user_agent),
             "gdelt": GDELTAdapter(settings.http_timeout_seconds, settings.http_user_agent),
@@ -77,6 +85,10 @@ class CrawlRunner:
         initialize_database(self.settings.database_path)
         self._progress(f"Loading sources from {self.settings.sources_path}")
         sources = [source for source in load_sources(self.settings.sources_path) if source.enabled]
+        if self.source_filter:
+            sources = [source for source in sources if source.id == self.source_filter]
+            if not sources:
+                raise ValueError(f"enabled source not found for backfill: {self.source_filter}")
         run_id = str(uuid.uuid4())
         total_candidates = 0
         inserted_count = 0
@@ -221,7 +233,13 @@ class CrawlRunner:
         inserted = 0
         duplicates = 0
         rejected = 0
-        window = apply_crawl_window(repository, source, candidates)
+        window = apply_crawl_window(
+            repository,
+            source,
+            candidates,
+            initial_window_days=self.crawl_window_days,
+            use_cursor=self.use_source_cursor,
+        )
         with _timer() as elapsed:
             for candidate in window.candidates:
                 try:
@@ -258,7 +276,8 @@ class CrawlRunner:
                         repository.save_article_relevance_decision(_article_id, decision_with_article_id.to_dict())
                 else:
                     duplicates += 1
-        commit_crawl_window_cursor(repository, source, window)
+        if self.commit_source_cursor:
+            commit_crawl_window_cursor(repository, source, window)
         repository.record_step(
             CrawlStep(
                 run_id=run_id,

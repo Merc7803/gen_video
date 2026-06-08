@@ -48,11 +48,12 @@ def _source_from_mapping(item: dict[str, Any]) -> Source:
         raise ValueError("RSS sources must use SourceConfig v1")
     if source_type not in {"rss", "gdelt"}:
         raise ValueError(f"Unsupported source type: {source_type}")
+    mvp_enabled = bool(item.get("mvp_enabled", True))
     return Source(
         id=str(item["id"]),
         name=str(item.get("name") or item["id"]),
         type=source_type,
-        enabled=bool(item.get("enabled", True)),
+        enabled=bool(item.get("enabled", True)) and mvp_enabled,
         url=item.get("url"),
         query=item.get("query"),
         tags=list(item.get("tags") or []),
@@ -69,20 +70,23 @@ def _source_from_source_config_v1(item: dict[str, Any]) -> Source:
         raise ValueError(f"unsafe RSS URL for {item['source_id']}: {exc}") from exc
 
     status = str(item["status"])
+    mvp_enabled = bool(item.get("mvp_enabled", True))
     metadata = {
         "schema_version": item["schema_version"],
         "tier": item["tier"],
         "evidence_policy": item["evidence_policy"],
         "status": status,
+        "mvp_enabled": mvp_enabled,
     }
-    if "notes" in item:
-        metadata["notes"] = item["notes"]
+    for optional_key in ("priority", "noise_profile", "disabled_reason", "notes"):
+        if optional_key in item:
+            metadata[optional_key] = item[optional_key]
 
     return Source(
         id=str(item["source_id"]),
         name=str(item["name"]),
         type="rss",
-        enabled=status == "active",
+        enabled=status == "active" and mvp_enabled,
         url=str(item["url"]),
         tags=list(item["topics"]),
         language=str(item["language"]),

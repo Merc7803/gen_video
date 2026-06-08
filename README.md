@@ -814,220 +814,156 @@ venv\Scripts\pre-commit.exe run --all-files
 
 Nếu phải chốt ngay cho một phiên bản đầu tiên có xác suất thành công cao, lựa chọn tốt nhất là: **typed multi-agent, SQLite WAL + FTS5, Feedparser + Trafilatura + Playwright, Remotion + FFmpeg, Pexels/Unsplash, edge-tts để thử nhanh và ElevenLabs/Google Cloud TTS khi lên production, có human review trước publish**. Đây là cấu hình giữ được sự cân bằng tốt nhất giữa chi phí, độ kiểm soát, độ tin cậy và khả năng tạo video gần với style Shorts công nghệ/AI.
 
-## MVP tối thiểu
-
-Mục tiêu MVP là tạo được **1 video Shorts dài khoảng 60-90 giây**, gồm 3 tin Speech AI / Conversational AI, có voice, subtitle, source card và file MP4 local.
-
-### TODO tối thiểu
-
-1. **Extraction**
-
-   - [x] Tích hợp Trafilatura để extract text chính và metadata
-
-2. **Story selection**
-
-   - [x] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
-
-   - [x] Thêm relevance filter bắt buộc cho Speech AI / Conversational AI
-
-   - [x] Ép mọi claim phải có `citations[]`
-
-3. **Script và scene**
-
-   - [x] Thiết kế `ScriptDraft` schema
-
-   - [x] Thiết kế `ScenePlan` schema
-
-   - [x] Chốt format video 9:16 mặc định
-
-   - [x] Thêm source card bắt buộc cho mọi scene dùng claim thực tế
-
-4. **Voice và subtitle**
-
-   - [x] Tích hợp edge-tts cho MVP
-
-   - [x] Sinh SRT ban đầu từ TTS
-
-   Chạy thử voice MVP:
-
-   ```powershell
-   venv\Scripts\python.exe -m pipelines.voice.edge_tts --text "Xin chào, đây là bản tin AI hôm nay." --output data\voice-renders\demo.mp3 --srt-output data\voice-renders\demo.srt
-   ```
-
-5. **Render**
-
-   - [x] Chọn core render engine: Remotion
-
-   - [x] Chọn backend encode: FFmpeg
-
-   MVP dùng Remotion để dựng composition và dùng FFmpeg làm backend encode MP4 qua lệnh `npm run render:video`. Có thể kiểm tra composition/render backend trước bằng `npm run render:check`.
-
-   - [x] Tạo composition `DailyTechNewsShort`
-
-   - [x] Tạo component subtitle burned-in
-
-   - [x] Tạo component headline/source card
-
-   - [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
-
-6. **Dữ liệu thật cho MVP**
-
-   - [x] Tạo generator `ScriptDraft` từ `data/ranked-stories/latest.json`
-
-   - [x] Tạo generator `ScenePlan` từ `data/script-drafts/latest.json`
-
-   - [x] Tạo voice/SRT từ nội dung `ScriptDraft` thật thay vì text demo cố định
-
-   - [x] Cho render đọc `ScenePlan` thật thay vì default scene mẫu
-
-   - [x] Lưu artifact dữ liệu thật vào `data/script-drafts/latest.json` và `data/scene-plans/latest.json`
-
-7. **Demo command**
-
-   - [x] Kiểm tra video duration trong ngưỡng mục tiêu
-
-   - [x] Kiểm tra claim nào không có citation
-
-   - [ ] Tạo end-to-end dry-run command
-
-   ## **MVP v1: lọc dữ liệu đầu vào**
-
-   Mục tiêu của bước này là giảm số bài không liên quan ngay từ đầu pipeline. `crawling_agent`chỉ chịu trách nhiệm lấy candidate thô; các quyết định về thời gian quét, relevance và lưu database được tách thành các bước/agent riêng theo kiến trúc multi-agent.
-
-   **Ingestion Agent**
-
-   - [x] Giới hạn lần crawl đầu tiên chỉ lấy bài trong vòng 30 ngày gần nhất
-
-   - [x] Lưu cursor/checkpoint theo từng source gồm `last_successful_scan_at`, `last_seen_published_at`và `last_seen_item_id` nếu source hỗ trợ
-
-   - [x] Những lần crawl tự động tiếp theo chỉ lấy bài mới hơn cursor của source đó
-
-   - [ ] Thêm cơ chế backfill thủ công khi cần quét lại dữ liệu cũ hơn 30 ngày
-
-   - [x] Ghi log số candidate bị bỏ qua vì quá cũ hoặc đã nằm trước cursor
-
-   **Extraction Agent**
-
-   - [x] Thiết kế schema `ArticleLLMReviewPayload` cho đầu vào LLM gồm `article_id`, `source_id`, `url`, `canonical_url`, `title`, `summary`, `published_at`, `language`, `author`, `full_text`, `metadata` và `raw_payload_ref`
-
-   - [x] Gửi payload bài viết đầy đủ đã extract vào LLM relevance gate thay vì chỉ gửi đoạn `content_text` rút gọn
-
-   - [x] Tạo chiến lược cắt/trích nội dung có cấu trúc khi bài quá dài: giữ title, lead, headings, đoạn đầu, đoạn có keyword Speech/Conversational AI và metadata nguồn
-
-   - [x] Chuẩn hóa payload rút gọn cho LLM gồm `title`, `summary`, `source_id`, `url`, `published_at` và một đoạn `content_text` ngắn
-
-   - [x] Giới hạn token gửi sang LLM để kiểm soát chi phí
-
-   **Relevance Filter Agent**
-
-   - [x] Cập nhật prompt để LLM phân loại dựa trên `ArticleLLMReviewPayload` đầy đủ và chỉ pass bài thật sự thuộc Speech AI / Conversational AI
-
-   - [x] Bắt buộc LLM trả về `matched_evidence[]` gồm các đoạn trong bài chứng minh vì sao bài thuộc phạm vi
-
-   - [x] Reject bài chỉ nhắc AI chung chung, agent/tooling/model release/dev infra nếu không có liên hệ rõ với speech, voice, audio, TTS, ASR, chatbot hoặc conversational UX
-
-   - [x] Thêm `topic_scope` rõ ràng: `speech_ai`, `conversational_ai`, `both`, hoặc `out_of_scope`
-
-   - [x] Thêm cấu hình `OPENAI_API_KEY`, model và ngưỡng confidence cho relevance filter
-
-   - [x] Thiết kế schema `ArticleRelevanceDecision`
-
-   - [x] Viết prompt phân loại bài viết có thuộc Speech AI / Conversational AI hay không bằng structured JSON
-
-   - [x] Chỉ pass bài có `is_relevant=true` và `confidence` đạt ngưỡng tối thiểu
-
-   - [x] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
-
-   **Database / Storage**
-
-   - [x] Chỉ insert article vào database sau khi đã có `ArticleRelevanceDecision.is_relevant=true`, `confidence` đạt ngưỡng và có ít nhất một `matched_evidence`
-
-   - [x] Lưu full `ArticleLLMReviewPayload` hoặc hash/ref của payload để audit quyết định lọc mà không phải log toàn bộ text nhạy cảm
-
-   - [x] Lưu rejected candidates kèm `reject_reason`, `topic_scope`, `confidence` và `matched_evidence` rỗng/thiếu để phân tích nguồn nhiễu
-
-   - [x] Nối `RelevanceFilterAgent` vào worker trước bước insert article vào database
-
-   - [x] Chỉ lưu article chính thức vào database sau khi qua LLM relevance gate
-
-   - [x] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
-
-   - [x] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
-
-   **Ranking Agent**
-
-   - [x] Ranking chỉ nhận các bài đã pass LLM relevance gate
-
-   - [x] Giữ scoring hiện tại cho recency, source quality, novelty và evidence availability
-
-   - [x] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
-
-   **Fallback, metrics và test**
-
-   - [ ] Tạo eval set nhỏ cho relevance gồm bài đúng Speech AI, đúng Conversational AI, bài AI chung chung dễ lọt và bài không liên quan
-
-   - [ ] Thêm metric theo source: số bài gửi LLM, số bài accepted, số bài rejected, acceptance rate và top reject reasons
-
-   - [ ] Thêm test bảo đảm bài không có `matched_evidence` không được lưu vào database dù `is_relevant=true`
-
-   - [ ] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
-
-   - [ ] Thêm metric: input candidates, skipped by crawl window, skipped by cursor, LLM accepted, LLM rejected và acceptance rate
-
-   - [ ] Viết test cho lần crawl đầu giới hạn 30 ngày, lần crawl sau dùng cursor, bài relevant, bài không relevant, lỗi LLM và thiếu API key
-
-## MVP v2: Script/Scene Generation
-
-Mục tiêu MVP v2 là tạo được script và scene plan tự nhiên hơn từ các bài đã qua ranking, nhưng LLM chỉ được dùng thông tin có trong bài viết và citation đã lưu. Mọi claim xuất hiện trong script hoặc scene đều phải truy ngược được về nguồn thật.
-
-### TODO
-
-**Script Writer Agent**
-
+## MVP v3
+
+Mục tiêu MVP v3 là tạo được **1 video Shorts nội bộ dài khoảng 60-90 giây** từ dữ liệu bản tin thật về **Speech AI / voice-focused Conversational AI**, có voice, subtitle, source card, citation, metadata và file MP4 local. MVP v3 gộp MVP tối thiểu, MVP v1 và MVP v2 thành một pipeline multi-agent gọn hơn.
+
+### Luồng tổng quát
+
+```text
+Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Script Writer -> Scene Planner -> Voice/Subtitle -> Render -> QA/Dry-run
+```
+
+### 1. Ingestion Agent
+
+- [x] Giới hạn lần crawl đầu tiên chỉ lấy bài trong cửa sổ thời gian gần đây
+- [x] Lưu cursor/checkpoint theo từng source gồm `last_successful_scan_at`, `last_seen_published_at` và `last_seen_item_id` nếu source hỗ trợ
+- [x] Những lần crawl tự động tiếp theo chỉ lấy bài mới hơn cursor của source đó
+- [x] Ghi log số candidate bị bỏ qua vì quá cũ hoặc đã nằm trước cursor
+- [x] Thêm cơ chế backfill thủ công khi cần quét lại dữ liệu cũ hơn cửa sổ mặc định
+- [x] Chuẩn hóa danh sách nguồn ưu tiên cho Speech AI / voice-focused Conversational AI
+- [x] Thêm cấu hình bật/tắt source nhiễu ngay trong `config/sources.yaml`
+
+### 2. Extraction Agent
+
+- [x] Tích hợp Trafilatura để extract text chính và metadata
+- [x] Thiết kế schema `ArticleLLMReviewPayload` cho đầu vào LLM gồm `article_id`, `source_id`, `url`, `canonical_url`, `title`, `summary`, `published_at`, `language`, `author`, `full_text`, `metadata` và `raw_payload_ref`
+- [x] Gửi payload bài viết đầy đủ đã extract vào LLM relevance gate thay vì chỉ gửi đoạn `content_text` rút gọn
+- [x] Tạo chiến lược cắt/trích nội dung có cấu trúc khi bài quá dài: giữ title, lead, headings, đoạn đầu, đoạn có keyword Speech/Conversational AI và metadata nguồn
+- [x] Giới hạn token gửi sang LLM để kiểm soát chi phí
+- [ ] Chuẩn hóa output extraction để luôn có `title`, `summary`, `content_text`, `published_at`, `url`, `source_id` và `raw_payload_ref`
+- [ ] Thêm test/eval cho bài extract thiếu body, bài quá ngắn, bài chỉ có RSS summary và bài cần fallback metadata
+
+### 3. Relevance Filter Agent
+
+- [x] Thiết kế schema `ArticleRelevanceDecision`
+- [x] Cập nhật prompt để LLM phân loại dựa trên `ArticleLLMReviewPayload` đầy đủ
+- [x] Thêm `topic_scope`: `speech_ai`, `conversational_ai`, `both`, hoặc `out_of_scope`
+- [x] Chỉ pass bài có `is_relevant=true`, `confidence` đạt ngưỡng tối thiểu và có ít nhất một `matched_evidence`
+- [x] Reject bài chỉ nhắc AI chung chung, agent/tooling/model release/dev infra nếu không có liên hệ rõ với speech, voice, audio, TTS, ASR, chatbot hoặc conversational UX
+- [x] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
+- [ ] Làm rõ scope mới: Speech AI / Conversational AI ở đây ưu tiên các bài liên quan tới giọng nói, voice interface, speech recognition, TTS, audio AI, voice agent hoặc hội thoại bằng giọng nói
+- [ ] Ép LLM trả `decision`, `reason`, `matched_evidence[]`, `confidence`, `topic_scope` và `reject_reason` theo JSON schema cố định
+- [ ] Tạo eval set nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI, bài AI chung chung dễ lọt và bài không liên quan
+- [ ] Thêm metric theo source: số bài gửi LLM, số bài accepted, số bài rejected, acceptance rate và top reject reasons
+- [ ] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
+
+### 4. Database / Storage
+
+- [x] Chỉ insert article vào database sau khi đã qua LLM relevance gate
+- [x] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
+- [x] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
+- [x] Lưu raw HTML/feed payload vào local object-store-compatible path
+- [ ] Lưu raw LLM response cho từng agent vào `data/llm-runs/<run_id>/<agent>/<item_id>.json`
+- [ ] Lưu prompt input rút gọn, model, latency, token/cost ước tính và validation result cho mỗi lần gọi LLM
+- [ ] Thêm retention policy cho raw payload, rejected candidates và LLM debug artifacts
+- [ ] Thêm command xem nhanh LLM run gần nhất để debug output kỳ lạ
+
+### 5. Ranking Agent
+
+- [x] Thiết kế scoring: recency, source quality, novelty, relevance, evidence availability
+- [x] Ranking chỉ nhận các bài đã pass LLM relevance gate
+- [x] Dùng `topic` và `confidence` từ LLM làm tín hiệu bổ sung cho relevance score
+- [x] Ép mọi claim phải có `citations[]`
+- [ ] Cải thiện ranking để ưu tiên bài có `matched_evidence` rõ về voice/speech/conversation thay vì AI chung chung
+- [ ] Thêm CLI/dashboard xem top stories trước khi render: title, source, score, topic, confidence, reason và citation
+- [ ] Thêm command xuất `data/ranked-stories/preview.md` để review thủ công nhanh
+- [ ] Thêm eval set cho ranking để đo precision của top 1/top 3
+
+### 6. Script Writer Agent
+
+- [x] Thiết kế `ScriptDraft` schema
+- [x] Tạo generator `ScriptDraft` từ `data/ranked-stories/latest.json`
 - [x] Thiết kế prompt tạo `ScriptDraft` từ `data/ranked-stories/latest.json`
-
-- [x] Ép LLM chỉ được sử dụng `title`, `summary`, `content_text`, `matched_evidence`, `url`, `source_id`, `published_at` và `citations[]` từ bài viết đầu vào
-
 - [x] Chỉ chọn 1 bài có `total_score` cao nhất để đưa vào video
-
 - [x] Chia toàn bộ `content_text` của bài top 1 thành `content_chunks` để LLM viết script có chiều sâu hơn
-
+- [x] Ép LLM chỉ được sử dụng dữ liệu từ bài viết đầu vào và citation đã lưu
 - [x] Cấm LLM thêm số liệu, tên sản phẩm, kết luận hoặc bối cảnh không có trong bài viết
-
 - [x] Bắt buộc mỗi claim trong `ScriptDraft` có `citations[]`
-
 - [x] Validate `ScriptDraft` bằng JSON schema trước khi lưu
-
 - [x] Lưu output vào `data/script-drafts/latest.json`
+- [x] Chia script thành các section ngắn hơn để tránh subtitle quá dài
+- [ ] Chuẩn hóa cấu trúc video: hook -> bối cảnh -> điểm mới -> vì sao đáng chú ý -> kết
+- [ ] Thêm rule kiểm tra script không nói chung chung nếu bài viết có chi tiết cụ thể trong `content_chunks`
+- [ ] Lưu raw LLM response và normalized `ScriptDraft` để so sánh khi debug
 
-**Scene Planner Agent**
+### 7. Scene Planner Agent
 
+- [x] Thiết kế `ScenePlan` schema
+- [x] Chốt format video 9:16 mặc định
+- [x] Tạo generator `ScenePlan` từ `data/script-drafts/latest.json`
 - [x] Thiết kế prompt tạo `ScenePlan` từ `data/script-drafts/latest.json`
-
-- [x] Ép mỗi scene chỉ dùng các claim đã có citation trong `ScriptDraft`
-
 - [x] Bắt buộc mọi scene dùng claim thực tế phải có source card
-
 - [x] Validate `ScenePlan` bằng JSON schema trước khi render
-
 - [x] Lưu output vào `data/scene-plans/latest.json`
+- [x] Cho render đọc `ScenePlan` thật thay vì default scene mẫu
+- [x] Chia scene linh hoạt thành nhiều micro-scene để subtitle ngắn hơn
+- [x] Align scene timing theo SRT để tiếng và hình khớp hơn
+- [ ] Thêm rule giới hạn số ký tự subtitle/on-screen text mỗi scene
+- [ ] Thêm preview/debug report cho scene duration, subtitle length và source card coverage
 
-**Citation Guard**
+### 8. Voice / Subtitle Agent
 
-- [ ] Tạo bước kiểm tra claim nào thiếu `citations[]`
+- [x] Tích hợp edge-tts cho MVP
+- [x] Sinh SRT ban đầu từ TTS
+- [x] Tạo voice/SRT từ nội dung `ScriptDraft` thật thay vì text demo cố định
+- [x] Thêm fallback voice khi edge-tts không nhận voice mặc định
+- [ ] Chuẩn hóa speaking rate mặc định
+- [ ] Viết từ điển pronunciation cho tên người/công ty/model
+- [ ] Thêm kiểm tra subtitle overflow theo từng scene
 
-- [ ] Tạo bước kiểm tra citation trong script/scene có tồn tại trong ranked story gốc
+### 9. Render Agent
 
-- [ ] Fail pipeline nếu LLM sinh claim không có nguồn
+- [x] Chọn core render engine: Remotion
+- [x] Chọn backend encode: FFmpeg
+- [x] Tạo composition `DailyTechNewsShort`
+- [x] Tạo component subtitle burned-in
+- [x] Tạo component headline/source card
+- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
+- [x] Lưu artifact dữ liệu thật vào `data/script-drafts/latest.json` và `data/scene-plans/latest.json`
+- [ ] Thêm render preset cho demo nhanh và render chất lượng cao
+- [ ] Thêm metadata JSON đầy đủ gồm story id, source links, script id, scene plan id và render settings
 
-- [ ] Ghi log các claim bị reject để debug prompt
+### 10. QA / Dry-run Agent
 
-**End-to-end MVP v2**
+- [x] Kiểm tra video duration trong ngưỡng mục tiêu
+- [x] Kiểm tra claim nào không có citation
+- [ ] Tạo end-to-end dry-run command chạy từ crawl/filter/rank đến render MP4
+- [ ] Dry-run phải in ra summary: số candidate, accepted, rejected, top story, script sections, scenes, duration và output path
+- [ ] Fail pipeline nếu script/scene có claim không có citation hoặc citation không tồn tại trong ranked story gốc
+- [ ] Tạo fixture nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI và bài nhiễu để test end-to-end offline
+- [ ] Thêm command `npm run mvp:v3:dry-run`
 
-- [ ] Cập nhật dry-run command để chạy: ranked stories -> ScriptDraft -> ScenePlan -> voice/SRT -> render MP4
+### Cách chạy thủ công hiện tại
 
-- [ ] Tạo fixture nhỏ gồm 3 bài Speech AI / voice-focused Conversational AI để test script/scene generation
+```powershell
+.\scripts\run-worker.ps1 -Once
+npm run mvp:rank
+npm run mvp:v2:generate-script
+npm run mvp:v2:generate-scene-plan
+npm run mvp:generate-voice-text
+npm run mvp:generate-voice
+npm run mvp:align-scene-plan-timing
+npm run render:export -- --srt data\voice-renders\latest.srt
+npm run render:check-duration
+npm run mvp:check-citations
+```
 
-- [ ] Thêm test bảo đảm script/scene không chứa claim ngoài dữ liệu bài viết
+### Kết quả mong muốn của MVP v3
 
-- [ ] Thêm test bảo đảm video render dùng đúng scene plan thật và source card thật
+- Database chỉ chứa bài đã qua relevance gate và có evidence rõ.
+- Ranking chọn được top story đúng phạm vi voice/speech/conversation.
+- Script tiếng Việt dựa trên dữ liệu bài viết thật, không thêm claim ngoài nguồn.
+- Scene nhỏ, dễ xem, subtitle không chiếm quá nhiều màn hình.
+- Video MP4 local có voice, subtitle, headline/source card, thumbnail, SRT và metadata JSON.
+- Có log/debug artifact đủ để biết vì sao một bài được nhận, bị loại, được rank cao hoặc được đưa vào video.

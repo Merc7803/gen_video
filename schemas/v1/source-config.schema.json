@@ -60,6 +60,31 @@
       "description": "Operational status for the source.",
       "enum": ["active", "manual_review", "disabled"]
     },
+    "priority": {
+      "type": "string",
+      "description": "MVP crawl priority for this source.",
+      "enum": ["high", "medium", "low"]
+    },
+    "noise_profile": {
+      "type": "string",
+      "description": "Expected noise profile for the voice-focused MVP.",
+      "enum": [
+        "focused_voice_ai",
+        "broad_ai",
+        "targeted_query",
+        "robots_blocked",
+        "stale_feed"
+      ]
+    },
+    "mvp_enabled": {
+      "type": "boolean",
+      "description": "Whether this source is enabled for the current voice-focused MVP crawl."
+    },
+    "disabled_reason": {
+      "type": "string",
+      "description": "Short reason explaining why the source is disabled for MVP crawling.",
+      "maxLength": 200
+    },
     "notes": {
       "type": "string",
       "description": "Optional short operational note.",

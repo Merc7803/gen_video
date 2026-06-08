@@ -25,9 +25,10 @@ def apply_crawl_window(
     *,
     now: datetime | None = None,
     initial_window_days: int = INITIAL_CRAWL_WINDOW_DAYS,
+    use_cursor: bool = True,
 ) -> CrawlWindowResult:
     now = _aware(now or utc_now())
-    cursor = repository.get_source_cursor(source.id)
+    cursor = repository.get_source_cursor(source.id) if use_cursor else None
     cursor_timestamp = _parse_cursor_timestamp(cursor)
     cutoff = now - timedelta(days=initial_window_days)
     accepted: list[ArticleCandidate] = []

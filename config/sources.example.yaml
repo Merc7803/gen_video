@@ -9,6 +9,9 @@ sources:
     tier: official
     evidence_policy: claim_source
     status: active
+    priority: high
+    noise_profile: focused_voice_ai
+    mvp_enabled: true
     notes: Official OpenAI news feed; watch for speech, realtime, and agent updates.
 
   - schema_version: "1"
@@ -21,6 +24,9 @@ sources:
     tier: official
     evidence_policy: claim_source
     status: active
+    priority: high
+    noise_profile: focused_voice_ai
+    mvp_enabled: true
     notes: Official AWS Polly feed for speech synthesis and voice workflow updates.
 
   - schema_version: "1"
@@ -32,8 +38,27 @@ sources:
     topics: ["speech_ai", "conversational_ai"]
     tier: trade_press
     evidence_policy: verify_important_claims
+    status: disabled
+    priority: low
+    noise_profile: stale_feed
+    mvp_enabled: false
+    disabled_reason: stale_feed_returns_2024_articles
+    notes: Disabled for MVP because the RSS feed currently returns only stale 2024 articles.
+
+  - schema_version: "1"
+    source_id: deepgram-blog
+    name: Deepgram Blog
+    url: https://deepgram.com/blog.xml
+    discovery_method: rss
+    language: en
+    topics: ["speech_ai", "conversational_ai"]
+    tier: official
+    evidence_policy: claim_source
     status: active
-    notes: Trade press focused on voice assistants, speech AI, and conversational products.
+    priority: high
+    noise_profile: focused_voice_ai
+    mvp_enabled: true
+    notes: Official Deepgram blog with recent speech AI, ASR, and voice agent articles.
 
   - schema_version: "1"
     source_id: techcrunch-ai
@@ -45,6 +70,10 @@ sources:
     tier: trade_press
     evidence_policy: verify_important_claims
     status: active
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: broad_ai_noise_for_voice_focused_mvp
     notes: Broad AI feed; keep only speech and conversational AI items downstream.
 
   - schema_version: "1"
@@ -57,6 +86,10 @@ sources:
     tier: trade_press
     evidence_policy: verify_important_claims
     status: active
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: broad_ai_noise_for_voice_focused_mvp
     notes: Broad AI industry feed; useful for launches and product announcements.
 
   - schema_version: "1"
@@ -69,6 +102,10 @@ sources:
     tier: trade_press
     evidence_policy: verify_important_claims
     status: disabled
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: vietnamese_broad_tech_feed_disabled_for_mvp
     notes: Temporarily disabled for MVP filtering; Vietnamese technology feed can be re-enabled later.
 
   - schema_version: "1"
@@ -81,6 +118,10 @@ sources:
     tier: trade_press
     evidence_policy: verify_important_claims
     status: disabled
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: vietnamese_broad_tech_feed_disabled_for_mvp
     notes: Temporarily disabled for MVP filtering; Vietnamese technology feed can be re-enabled later.
 
   - schema_version: "1"
@@ -93,6 +134,10 @@ sources:
     tier: trade_press
     evidence_policy: verify_important_claims
     status: disabled
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: vietnamese_broad_tech_feed_disabled_for_mvp
     notes: Temporarily disabled for MVP filtering; Vietnamese digital life feed can be re-enabled later.
 
   - schema_version: "1"
@@ -105,6 +150,10 @@ sources:
     tier: community_discovery
     evidence_policy: claim_source
     status: disabled
+    priority: low
+    noise_profile: robots_blocked
+    mvp_enabled: false
+    disabled_reason: robots_txt_blocks_rss
     notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - schema_version: "1"
@@ -117,6 +166,10 @@ sources:
     tier: community_discovery
     evidence_policy: discovery_only
     status: disabled
+    priority: low
+    noise_profile: broad_ai
+    mvp_enabled: false
+    disabled_reason: broad_ai_noise_for_voice_focused_mvp
     notes: Disabled for voice-focused MVP because the broad feed creates too much generic AI noise.
 
   - schema_version: "1"
@@ -129,6 +182,10 @@ sources:
     tier: community_discovery
     evidence_policy: discovery_only
     status: disabled
+    priority: low
+    noise_profile: robots_blocked
+    mvp_enabled: false
+    disabled_reason: robots_txt_blocks_rss
     notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - schema_version: "1"
@@ -141,6 +198,10 @@ sources:
     tier: community_discovery
     evidence_policy: discovery_only
     status: disabled
+    priority: low
+    noise_profile: robots_blocked
+    mvp_enabled: false
+    disabled_reason: robots_txt_blocks_rss
     notes: Disabled for MVP because robots.txt blocks the RSS fetch; do not bypass robots.
 
   - id: gdelt-speech-ai
@@ -148,6 +209,9 @@ sources:
     type: gdelt
     query: '("speech AI" OR "voice AI" OR "speech recognition" OR "text-to-speech" OR "voice cloning")'
     enabled: true
+    mvp_enabled: true
+    priority: medium
+    noise_profile: targeted_query
     max_records: 10
     retries: 2
     backoff_seconds: 20
@@ -159,6 +223,9 @@ sources:
     type: gdelt
     query: '("conversational AI voice" OR "voice agent" OR "voice assistant" OR "voice AI" OR "realtime voice")'
     enabled: true
+    mvp_enabled: true
+    priority: medium
+    noise_profile: targeted_query
     max_records: 10
     retries: 2
     backoff_seconds: 20

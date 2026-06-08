@@ -64,6 +64,25 @@ class SourceConfigSchemaTests(unittest.TestCase):
     def test_accepts_valid_rss_source(self) -> None:
         self.assert_valid(valid_source_config())
 
+    def test_accepts_mvp_ingestion_control_metadata(self) -> None:
+        payload = valid_source_config()
+        payload.update(
+            {
+                "priority": "high",
+                "noise_profile": "focused_voice_ai",
+                "mvp_enabled": True,
+                "disabled_reason": "ready_for_mvp",
+            }
+        )
+
+        self.assert_valid(payload)
+
+    def test_accepts_stale_feed_noise_profile(self) -> None:
+        payload = valid_source_config()
+        payload["noise_profile"] = "stale_feed"
+
+        self.assert_valid(payload)
+
     def test_rejects_missing_required_field(self) -> None:
         payload = valid_source_config()
         del payload["tier"]
@@ -107,6 +126,8 @@ class SourceConfigSchemaTests(unittest.TestCase):
             "tier": "social_media",
             "evidence_policy": "trust_everything",
             "status": "degraded",
+            "priority": "urgent",
+            "noise_profile": "unknown_noise",
         }
         for field, value in invalid_values.items():
             with self.subTest(field=field):

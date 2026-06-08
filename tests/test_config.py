@@ -37,6 +37,38 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(sources[0].metadata["evidence_policy"], "claim_source")
         self.assertEqual(sources[0].metadata["status"], "active")
 
+    def test_loads_ingestion_control_metadata_and_disables_mvp_disabled_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sources.json"
+            path.write_text(
+                """{
+                  "sources": [{
+                    "schema_version": "1",
+                    "source_id": "broad-ai-feed",
+                    "name": "Broad AI Feed",
+                    "url": "https://example.com/feed.xml",
+                    "discovery_method": "rss",
+                    "language": "en",
+                    "topics": ["speech_ai", "conversational_ai"],
+                    "tier": "trade_press",
+                    "evidence_policy": "verify_important_claims",
+                    "status": "active",
+                    "priority": "low",
+                    "noise_profile": "broad_ai",
+                    "mvp_enabled": false,
+                    "disabled_reason": "too_noisy_for_voice_focused_mvp"
+                  }]
+                }""",
+                encoding="utf-8",
+            )
+            source = load_sources(path)[0]
+
+        self.assertFalse(source.enabled)
+        self.assertEqual("low", source.metadata["priority"])
+        self.assertEqual("broad_ai", source.metadata["noise_profile"])
+        self.assertFalse(source.metadata["mvp_enabled"])
+        self.assertEqual("too_noisy_for_voice_focused_mvp", source.metadata["disabled_reason"])
+
     def test_rejects_legacy_rss_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sources.json"
@@ -61,6 +93,30 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(sources[0].id, "gdelt1")
         self.assertEqual(sources[0].type, "gdelt")
         self.assertEqual(sources[0].query, "AI speech")
+
+    def test_legacy_gdelt_can_be_disabled_for_mvp_with_mvp_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sources.json"
+            path.write_text(
+                """{"sources":[{
+                  "id":"gdelt1",
+                  "name":"GDELT 1",
+                  "type":"gdelt",
+                  "query":"AI speech",
+                  "enabled":true,
+                  "mvp_enabled":false,
+                  "priority":"medium",
+                  "noise_profile":"targeted_query",
+                  "tags":["speech_ai"]
+                }]}""",
+                encoding="utf-8",
+            )
+            source = load_sources(path)[0]
+
+        self.assertFalse(source.enabled)
+        self.assertFalse(source.metadata["mvp_enabled"])
+        self.assertEqual("medium", source.metadata["priority"])
+        self.assertEqual("targeted_query", source.metadata["noise_profile"])
 
     def test_rejects_rss_source_config_with_unsafe_url(self):
         with tempfile.TemporaryDirectory() as tmp:

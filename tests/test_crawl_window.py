@@ -117,6 +117,39 @@ class CrawlWindowTests(unittest.TestCase):
                 self.assertEqual([recent], result.candidates)
                 self.assertIsNone(repo.get_source_cursor("src"))
 
+    def test_backfill_ignores_cursor_and_uses_requested_window_without_advancing_cursor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite3"
+            initialize_database(db_path)
+            with connect(db_path) as connection:
+                repo = Repository(connection)
+                source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
+                repo.upsert_sources([source])
+                repo.update_source_cursor(
+                    "src",
+                    last_successful_scan_at=NOW - timedelta(hours=1),
+                    last_seen_published_at=NOW - timedelta(hours=2),
+                )
+                within_backfill = candidate("Older but wanted speech AI", NOW - timedelta(days=30), NOW)
+                outside_backfill = candidate("Too old speech AI", NOW - timedelta(days=120), NOW)
+
+                result = apply_crawl_window(
+                    repo,
+                    source,
+                    [within_backfill, outside_backfill],
+                    now=NOW,
+                    initial_window_days=90,
+                    use_cursor=False,
+                )
+
+                self.assertEqual([within_backfill], result.candidates)
+                self.assertEqual(1, result.skipped_initial_window)
+                self.assertEqual(0, result.skipped_before_cursor)
+
+                cursor = repo.get_source_cursor("src")
+                self.assertIsNotNone(cursor)
+                self.assertEqual((NOW - timedelta(hours=2)).isoformat(), cursor["last_seen_published_at"])
+
 
 if __name__ == "__main__":
     unittest.main()
