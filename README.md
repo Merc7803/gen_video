@@ -938,8 +938,8 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Tạo component headline/source card
 - [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON
 - [x] Lưu artifact dữ liệu thật vào `data/script-drafts/latest.json` và `data/scene-plans/latest.json`
-- [ ] Thêm render preset cho demo nhanh và render chất lượng cao
-- [ ] Thêm metadata JSON đầy đủ gồm story id, source links, script id, scene plan id và render settings
+- [x] Thêm render preset cho demo nhanh và render chất lượng cao
+- [x] Thêm metadata JSON đầy đủ gồm story id, source links, script id, scene plan id và render settings
 
 ### 10. QA / Dry-run Agent
 

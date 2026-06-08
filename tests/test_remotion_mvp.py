@@ -130,9 +130,14 @@ class RemotionMvpTests(unittest.TestCase):
         )
         types_source = (render_root / "types.ts").read_text(encoding="utf-8")
         scene_plan_source = (render_root / "scenePlanProps.ts").read_text(encoding="utf-8")
-        export_script = (PROJECT_ROOT / "scripts" / "export-mvp-render.mjs").read_text(
+        export_script = (
+            PROJECT_ROOT / "agents" / "render_agent" / "export-mvp-render.mjs"
+        ).read_text(
             encoding="utf-8"
         )
+        metadata_source = (
+            PROJECT_ROOT / "agents" / "render_agent" / "render-metadata.mjs"
+        ).read_text(encoding="utf-8")
 
         self.assertIn("Audio", composition_source)
         self.assertIn("staticFile", composition_source)
@@ -141,7 +146,7 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("audioSrc", scene_plan_source)
         self.assertIn("data/voice-renders/latest.mp3", export_script)
         self.assertIn("public/mvp/latest.mp3", export_script)
-        self.assertIn("sourceAudio", export_script)
+        self.assertIn("sourceAudio", metadata_source)
 
     def test_daily_tech_news_short_uses_headline_and_source_card_components(self) -> None:
         render_root = PROJECT_ROOT / "render" / "remotion"
@@ -179,6 +184,9 @@ class RemotionMvpTests(unittest.TestCase):
     def test_mvp_render_export_writes_mp4_srt_thumbnail_and_metadata(self) -> None:
         package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
         export_script = PROJECT_ROOT / "scripts" / "export-mvp-render.mjs"
+        render_agent_script = PROJECT_ROOT / "agents" / "render_agent" / "export-mvp-render.mjs"
+        render_presets = PROJECT_ROOT / "agents" / "render_agent" / "render-presets.mjs"
+        render_metadata = PROJECT_ROOT / "agents" / "render_agent" / "render-metadata.mjs"
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("render:export", package_json["scripts"])
@@ -187,8 +195,15 @@ class RemotionMvpTests(unittest.TestCase):
             package_json["scripts"]["render:export"],
         )
         self.assertTrue(export_script.is_file())
+        self.assertTrue(render_agent_script.is_file())
+        self.assertTrue(render_presets.is_file())
+        self.assertTrue(render_metadata.is_file())
 
-        script_source = export_script.read_text(encoding="utf-8")
+        wrapper_source = export_script.read_text(encoding="utf-8")
+        script_source = render_agent_script.read_text(encoding="utf-8")
+        preset_source = render_presets.read_text(encoding="utf-8")
+        metadata_source = render_metadata.read_text(encoding="utf-8")
+        self.assertIn("agents/render_agent/export-mvp-render.mjs", wrapper_source)
         self.assertIn("daily-tech-news-short.mp4", script_source)
         self.assertIn("subtitles.srt", script_source)
         self.assertIn("thumbnail.png", script_source)
@@ -204,9 +219,106 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("--props", script_source)
         self.assertIn("existsSync", script_source)
         self.assertIn("DailyTechNewsShort", script_source)
-        self.assertIn("durationSeconds", script_source)
+        self.assertIn("durationSeconds", metadata_source)
+        self.assertIn("demo", preset_source)
+        self.assertIn("high-quality", preset_source)
+        self.assertIn("story", metadata_source)
+        self.assertIn("source_links", metadata_source)
+        self.assertIn("script_id", metadata_source)
+        self.assertIn("scene_plan_id", metadata_source)
+        self.assertIn("render_settings", metadata_source)
         self.assertIn("- [x] Tạo bước export MP4 + SRT + thumbnail + metadata JSON", readme)
 
+
+    def test_render_agent_dry_run_writes_preset_metadata_from_pipeline_artifacts(self) -> None:
+        export_script = PROJECT_ROOT / "scripts" / "export-mvp-render.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_root = Path(temp_dir)
+            audio_path = temp_root / "voice.mp3"
+            srt_path = temp_root / "subtitles.srt"
+            scene_plan_path = temp_root / "scene-plan.json"
+            script_draft_path = temp_root / "script-draft.json"
+            ranked_stories_path = temp_root / "ranked-stories.json"
+            out_dir = temp_root / "rendered"
+
+            audio_path.write_bytes(b"fake mp3")
+            srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\nXin chao\n", encoding="utf-8")
+            scene_plan_path.write_text(
+                json.dumps(
+                    {
+                        "scene_plan_id": "scene_plan_test",
+                        "script_id": "script_test",
+                        "video_format": {"width": 1080, "height": 1920, "fps": 30},
+                        "scenes": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            script_draft_path.write_text(
+                json.dumps(
+                    {
+                        "script_id": "script_test",
+                        "sections": [{"story_id": "story_01"}],
+                        "source_links": ["https://example.com/source"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ranked_stories_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "story_id": "story_01",
+                                "article_id": 123,
+                                "title": "Voice AI story",
+                                "source_id": "voice-source",
+                                "citations": [{"url": "https://example.com/source"}],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(export_script),
+                    "--dry-run",
+                    "--preset",
+                    "demo",
+                    "--audio",
+                    str(audio_path),
+                    "--srt",
+                    str(srt_path),
+                    "--scene-plan",
+                    str(scene_plan_path),
+                    "--script-draft",
+                    str(script_draft_path),
+                    "--ranked-stories",
+                    str(ranked_stories_path),
+                    "--out-dir",
+                    str(out_dir),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            metadata = json.loads((out_dir / "metadata.json").read_text(encoding="utf-8"))
+
+        self.assertIn("--scale=0.5", result.stdout)
+        self.assertEqual("demo", metadata["render_settings"]["preset"])
+        self.assertEqual(540, metadata["render_settings"]["width"])
+        self.assertEqual(960, metadata["render_settings"]["height"])
+        self.assertEqual("story_01", metadata["story"]["id"])
+        self.assertEqual(123, metadata["story"]["article_id"])
+        self.assertEqual(["https://example.com/source"], metadata["story"]["source_links"])
+        self.assertEqual("script_test", metadata["script"]["script_id"])
+        self.assertEqual("scene_plan_test", metadata["scene_plan"]["scene_plan_id"])
 
     def test_mvp_render_duration_check_uses_ffprobe_target_range(self) -> None:
         package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
