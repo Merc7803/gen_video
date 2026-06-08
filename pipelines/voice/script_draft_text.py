@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 
 DEFAULT_SCRIPT_DRAFT_PATH = Path("data/script-drafts/latest.json")
 DEFAULT_OUTPUT_PATH = Path("data/voice-renders/latest.txt")
+DEFAULT_PRONUNCIATION_DICTIONARY_PATH = Path("config/pronunciation.json")
 
 
 def _clean_text(value: object) -> str:
@@ -43,14 +45,54 @@ def build_script_draft_narration(script_draft: Mapping[str, Any]) -> str:
     return narration_text
 
 
+def load_pronunciation_dictionary(path: str | Path | None) -> list[dict[str, str]]:
+    if path is None:
+        return []
+
+    source = Path(path)
+    if not source.exists():
+        return []
+
+    payload = json.loads(source.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, list):
+        raise ValueError("pronunciation dictionary must be a JSON array")
+
+    entries: list[dict[str, str]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        term = _clean_text(item.get("term"))
+        spoken_as = _clean_text(item.get("spoken_as"))
+        if term and spoken_as:
+            entries.append({"term": term, "spoken_as": spoken_as})
+    return entries
+
+
+def apply_pronunciation_dictionary(text: str, entries: Sequence[Mapping[str, str]]) -> str:
+    normalized = text
+    for entry in entries:
+        term = entry.get("term", "")
+        spoken_as = entry.get("spoken_as", "")
+        if not term or not spoken_as:
+            continue
+        normalized = re.sub(re.escape(term), spoken_as, normalized)
+    return normalized
+
+
 def write_script_draft_narration(
     script_draft_path: str | Path = DEFAULT_SCRIPT_DRAFT_PATH,
     output_path: str | Path = DEFAULT_OUTPUT_PATH,
+    *,
+    pronunciation_dictionary_path: str | Path | None = DEFAULT_PRONUNCIATION_DICTIONARY_PATH,
 ) -> Path:
     source = Path(script_draft_path)
     destination = Path(output_path)
     script_draft = json.loads(source.read_text(encoding="utf-8-sig"))
     narration_text = build_script_draft_narration(script_draft)
+    narration_text = apply_pronunciation_dictionary(
+        narration_text,
+        load_pronunciation_dictionary(pronunciation_dictionary_path),
+    )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(narration_text, encoding="utf-8")
@@ -73,12 +115,22 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_OUTPUT_PATH,
         help=f"Narration text output path. Defaults to {DEFAULT_OUTPUT_PATH}.",
     )
+    parser.add_argument(
+        "--pronunciation-dictionary",
+        type=Path,
+        default=DEFAULT_PRONUNCIATION_DICTIONARY_PATH,
+        help=f"Pronunciation dictionary JSON path. Defaults to {DEFAULT_PRONUNCIATION_DICTIONARY_PATH}.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    write_script_draft_narration(args.script_draft, args.output)
+    write_script_draft_narration(
+        args.script_draft,
+        args.output,
+        pronunciation_dictionary_path=args.pronunciation_dictionary,
+    )
     return 0
 
 

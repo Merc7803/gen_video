@@ -1,0 +1,34 @@
+[
+  {
+    "term": "OpenAI",
+    "spoken_as": "Open A I"
+  },
+  {
+    "term": "GPT-4o",
+    "spoken_as": "G P T bốn ô"
+  },
+  {
+    "term": "GPT-4.1",
+    "spoken_as": "G P T bốn chấm một"
+  },
+  {
+    "term": "Deepgram",
+    "spoken_as": "Deep gram"
+  },
+  {
+    "term": "ElevenLabs",
+    "spoken_as": "Eleven Labs"
+  },
+  {
+    "term": "Soniox",
+    "spoken_as": "So ni ox"
+  },
+  {
+    "term": "TTS",
+    "spoken_as": "text to speech"
+  },
+  {
+    "term": "ASR",
+    "spoken_as": "automatic speech recognition"
+  }
+]

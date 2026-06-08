@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from pipelines.voice.edge_tts import (
+    DEFAULT_RATE,
     DEFAULT_VOICE,
     FALLBACK_VOICES,
     main,
@@ -16,11 +17,11 @@ from pipelines.voice.edge_tts import (
 
 
 class FakeCommunicate:
-    calls: list[tuple[str, str]] = []
+    calls: list[tuple[str, str, str]] = []
     saves: list[Path] = []
 
-    def __init__(self, text: str, voice: str) -> None:
-        self.calls.append((text, voice))
+    def __init__(self, text: str, voice: str, *, rate: str = "+0%") -> None:
+        self.calls.append((text, voice, rate))
 
     async def save(self, output_path: str) -> None:
         self.saves.append(Path(output_path))
@@ -81,9 +82,19 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
                 result = await synthesize_speech("Xin chao MVP", output_path)
 
             self.assertEqual(output_path, result)
-            self.assertEqual([("Xin chao MVP", DEFAULT_VOICE)], FakeCommunicate.calls)
+            self.assertEqual([("Xin chao MVP", DEFAULT_VOICE, DEFAULT_RATE)], FakeCommunicate.calls)
             self.assertEqual([output_path], FakeCommunicate.saves)
             self.assertTrue(output_path.parent.exists())
+
+    async def test_synthesize_speech_passes_configured_rate_to_edge_tts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "voice.mp3"
+
+            with patch.dict(sys.modules, {"edge_tts": self.edge_tts_module}):
+                result = await synthesize_speech("Xin chao MVP", output_path, rate="-5%")
+
+            self.assertEqual(output_path, result)
+            self.assertEqual([("Xin chao MVP", DEFAULT_VOICE, "-5%")], FakeCommunicate.calls)
 
     async def test_synthesize_speech_writes_audio_and_srt_when_srt_output_is_set(
         self,
@@ -140,8 +151,8 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(b"fallback-audio", audio_path.read_bytes())
         self.assertEqual(
             [
-                ("Xin chao MVP", DEFAULT_VOICE),
-                ("Xin chao MVP", FALLBACK_VOICES[0]),
+                ("Xin chao MVP", DEFAULT_VOICE, DEFAULT_RATE),
+                ("Xin chao MVP", FALLBACK_VOICES[0], DEFAULT_RATE),
             ],
             FakeCommunicate.calls,
         )
@@ -174,6 +185,7 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             "Xin chao",
             Path("data/voice-renders/demo.mp3"),
             voice="vi-VN-NamMinhNeural",
+            rate=DEFAULT_RATE,
             srt_output_path=None,
         )
 
@@ -198,7 +210,33 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             "Xin chao",
             Path("data/voice-renders/demo.mp3"),
             voice=DEFAULT_VOICE,
+            rate=DEFAULT_RATE,
             srt_output_path=Path("data/voice-renders/demo.srt"),
+        )
+
+    def test_cli_accepts_rate_argument(self) -> None:
+        with patch(
+            "pipelines.voice.edge_tts.synthesize_speech",
+            new=AsyncMock(),
+        ) as synthesize:
+            exit_code = main(
+                [
+                    "--text",
+                    "Xin chao",
+                    "--output",
+                    "data/voice-renders/demo.mp3",
+                    "--rate",
+                    "-5%",
+                ]
+            )
+
+        self.assertEqual(0, exit_code)
+        synthesize.assert_awaited_once_with(
+            "Xin chao",
+            Path("data/voice-renders/demo.mp3"),
+            voice=DEFAULT_VOICE,
+            rate="-5%",
+            srt_output_path=None,
         )
 
     def test_cli_accepts_text_file_argument(self) -> None:
@@ -226,6 +264,7 @@ class EdgeTtsVoiceTests(unittest.IsolatedAsyncioTestCase):
             "Bản tin AI thật.",
             Path("data/voice-renders/latest.mp3"),
             voice=DEFAULT_VOICE,
+            rate=DEFAULT_RATE,
             srt_output_path=Path("data/voice-renders/latest.srt"),
         )
 

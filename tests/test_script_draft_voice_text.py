@@ -69,6 +69,47 @@ class ScriptDraftVoiceTextTests(unittest.TestCase):
                 output_path.read_text(encoding="utf-8"),
             )
 
+    def test_write_script_draft_narration_applies_pronunciation_dictionary(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            script_path = temp_path / "script.json"
+            dictionary_path = temp_path / "pronunciation.json"
+            output_path = temp_path / "latest.txt"
+            script_path.write_text(
+                json.dumps(
+                    {
+                        "hook": "OpenAI ra mat GPT-4o.",
+                        "sections": [{"narration": "Deepgram co cap nhat Speech AI."}],
+                        "closing": "",
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            dictionary_path.write_text(
+                json.dumps(
+                    [
+                        {"term": "OpenAI", "spoken_as": "Open A I"},
+                        {"term": "GPT-4o", "spoken_as": "G P T bon o"},
+                        {"term": "Deepgram", "spoken_as": "Deep gram"},
+                    ],
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            write_script_draft_narration(
+                script_path,
+                output_path,
+                pronunciation_dictionary_path=dictionary_path,
+            )
+
+            self.assertEqual(
+                "Open A I ra mat G P T bon o.\n\n"
+                "Deep gram co cap nhat Speech AI.",
+                output_path.read_text(encoding="utf-8"),
+            )
+
     def test_build_script_draft_narration_rejects_empty_result(self) -> None:
         with self.assertRaises(ValueError):
             build_script_draft_narration({"hook": "", "sections": [], "closing": ""})

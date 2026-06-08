@@ -925,9 +925,9 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Sinh SRT ban đầu từ TTS
 - [x] Tạo voice/SRT từ nội dung `ScriptDraft` thật thay vì text demo cố định
 - [x] Thêm fallback voice khi edge-tts không nhận voice mặc định
-- [ ] Chuẩn hóa speaking rate mặc định
-- [ ] Viết từ điển pronunciation cho tên người/công ty/model
-- [ ] Thêm kiểm tra subtitle overflow theo từng scene
+- [x] Chuẩn hóa speaking rate mặc định
+- [x] Viết từ điển pronunciation cho tên người/công ty/model
+- [x] Thêm kiểm tra subtitle overflow theo từng scene
 
 ### 9. Render Agent
 

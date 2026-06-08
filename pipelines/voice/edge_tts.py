@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
 
 DEFAULT_VOICE = "vi-VN-HoaiMyNeural"
+DEFAULT_RATE = "+0%"
 FALLBACK_VOICES = ("vi-VN-NamMinhNeural",)
 
 
@@ -20,9 +22,10 @@ async def _synthesize_once(
     output_path: Path,
     *,
     voice: str,
+    rate: str,
     srt_output_path: Path | None,
 ) -> None:
-    communicate = edge_tts_module.Communicate(text, voice)
+    communicate = edge_tts_module.Communicate(text, voice, rate=rate)
     if srt_output_path is None:
         await communicate.save(str(output_path))
         return
@@ -46,6 +49,7 @@ async def synthesize_speech(
     output_path: str | Path,
     *,
     voice: str = DEFAULT_VOICE,
+    rate: str = DEFAULT_RATE,
     srt_output_path: str | Path | None = None,
 ) -> Path:
     cleaned_text = text.strip()
@@ -73,6 +77,7 @@ async def synthesize_speech(
                 cleaned_text,
                 destination,
                 voice=attempted_voice,
+                rate=rate,
                 srt_output_path=subtitles_destination,
             )
             return destination
@@ -109,6 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"edge-tts voice name. Defaults to {DEFAULT_VOICE}.",
     )
     parser.add_argument(
+        "--rate",
+        default=os.environ.get("VOICE_RATE", DEFAULT_RATE),
+        help=f"edge-tts speaking rate. Defaults to {DEFAULT_RATE.replace('%', '%%')}.",
+    )
+    parser.add_argument(
         "--srt-output",
         type=Path,
         default=None,
@@ -129,6 +139,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             text,
             args.output,
             voice=args.voice,
+            rate=args.rate,
             srt_output_path=args.srt_output,
         )
     )
