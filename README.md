@@ -951,7 +951,19 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Tạo fixture nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI và bài nhiễu để test end-to-end offline
 - [x] Thêm command `npm run mvp:v3:dry-run`
 
-### Cách chạy thủ công hiện tại
+### Cách chạy hiện tại
+
+```powershell
+npm run mvp:v3:dry-run
+```
+
+Chạy fixture offline để kiểm tra nhanh mà không gọi crawl, LLM, voice hoặc render:
+
+```powershell
+npm run mvp:v3:dry-run -- --fixture --skip-voice --skip-render
+```
+
+Chạy thủ công từng bước khi cần debug pipeline:
 
 ```powershell
 .\scripts\run-worker.ps1 -Once
@@ -961,9 +973,10 @@ npm run mvp:v3:generate-scene-plan
 npm run mvp:generate-voice-text
 npm run mvp:generate-voice
 npm run mvp:align-scene-plan-timing
-npm run render:export -- --srt data\voice-renders\latest.srt
+npm run qa:check-citations
+npm run subtitles:check-overflow
+npm run render:export -- --preset demo --srt data\voice-renders\latest.srt
 npm run render:check-duration
-npm run mvp:check-citations
 ```
 
 ### Kết quả mong muốn của MVP v3
