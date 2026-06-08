@@ -162,8 +162,12 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertEqual(
-            "node scripts/generate-scene-plan-llm.mjs",
+            "node scripts/generate-scene-plan-llm.mjs --preview-output data/scene-plans/preview.md",
             package_json["scripts"]["mvp:v2:generate-scene-plan"],
+        )
+        self.assertEqual(
+            "node scripts/generate-scene-plan-llm.mjs --preview-output data/scene-plans/preview.md",
+            package_json["scripts"]["mvp:v3:generate-scene-plan"],
         )
         self.assertTrue(generator_script.is_file())
         self.assertIn(
@@ -234,7 +238,7 @@ class ScenePlanGeneratorTests(unittest.TestCase):
             payload = json.loads(output_path.read_text(encoding="utf-8"))
 
         self.assert_valid_scene_plan(payload)
-        self.assertEqual("scene_plan_mvp_v2_latest", payload["scene_plan_id"])
+        self.assertEqual("scene_plan_mvp_v3_latest", payload["scene_plan_id"])
         self.assertEqual("script_mvp_latest", payload["script_id"])
         self.assertEqual(["hook_card", "article_source_card", "article_source_card", "outro_card"], [
             scene["visual_type"] for scene in payload["scenes"]
@@ -682,6 +686,162 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         )
         self.assertTrue(all(scene["section_id"] == "section_1" for scene in payload["scenes"][1:4]))
         self.assertTrue(all(scene["claims_ref"] == ["claim_1"] for scene in payload["scenes"][1:4]))
+
+    def test_v2_llm_scene_planner_rejects_scene_text_over_budget(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        script_draft = script_draft_fixture()
+        script_draft["hook"] = " ".join(["Hook"] * 40)
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": " ".join(["Hook"] * 40),
+                    "on_screen_text": [" ".join(["Onscreen"] * 20)],
+                }
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("subtitle_text exceeds 120 characters", result.stderr)
+
+    def test_v3_llm_scene_planner_repairs_long_on_screen_text_before_validation(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": "Ba tin Speech AI dang chu y.",
+                    "on_screen_text": [
+                        "Ban tin Speech AI va voice agent co nhieu diem moi dang chu y trong hom nay",
+                    ],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Tin thu 1: Speech AI co ban cap nhat moi.",
+                    "on_screen_text": [
+                        "Speech AI dang co ban cap nhat moi voi nhieu cai tien ve giong noi tu nhien",
+                        "Do tre phan hoi cung duoc cai thien trong cac ung dung hoi thoai bang giong noi",
+                    ],
+                    "claims_ref": ["claim_1"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        for scene in payload["scenes"]:
+            self.assertTrue(all(len(item) <= 60 for item in scene["on_screen_text"]))
+            self.assertLessEqual(sum(len(item) for item in scene["on_screen_text"]), 120)
+
+    def test_v2_llm_scene_planner_writes_preview_debug_report(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": "Ba tin Speech AI dang chu y.",
+                    "on_screen_text": ["Ban tin AI giong noi"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": "Tin thu 1: Speech AI co ban cap nhat moi.",
+                    "on_screen_text": ["Speech AI"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "outro",
+                    "subtitle_text": "Theo doi de cap nhat tin AI moi moi ngay.",
+                    "on_screen_text": ["Tom tat nhanh"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            preview_path = Path(temp_dir) / "preview.md"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--preview-output",
+                    str(preview_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            preview = preview_path.read_text(encoding="utf-8")
+
+        self.assertIn("# ScenePlan Preview", preview)
+        self.assertIn("Source Card Coverage", preview)
+        self.assertIn("factual scenes: 2", preview)
+        self.assertIn("with source card: 2", preview)
+        self.assertIn("scene_2", preview)
+        self.assertIn("subtitle length", preview)
 
 
 if __name__ == "__main__":

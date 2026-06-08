@@ -104,7 +104,7 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 60
           },
           "minItems": 1,
           "maxItems": 4
@@ -113,7 +113,7 @@
           "type": "string",
           "description": "Subtitle text for this scene.",
           "minLength": 1,
-          "maxLength": 500
+          "maxLength": 120
         },
         "subtitle_mode": {
           "const": "burned_in",

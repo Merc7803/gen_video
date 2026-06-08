@@ -10,6 +10,8 @@ const MIN_SCENE_DURATION_SEC = 3;
 const MAX_SCENE_DURATION_SEC = 5;
 const MAX_SCENES = 12;
 const MAX_SUBTITLE_TEXT_LENGTH = 120;
+const MAX_ON_SCREEN_TEXT_ITEM_LENGTH = 60;
+const MAX_ON_SCREEN_TEXT_TOTAL_LENGTH = 120;
 const generatedRunId = (agent) => `${agent}-${new Date().toISOString().replace(/[^0-9A-Za-z]+/g, "-").replace(/-$/g, "")}`;
 const VIDEO_FORMAT = {
   aspect_ratio: "9:16",
@@ -28,6 +30,7 @@ const parseArgs = (argv) => {
     llmRunId: process.env.LLM_RUN_ID || null,
     llmItemId: null,
     database: null,
+    previewOutputPath: null,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -56,6 +59,9 @@ const parseArgs = (argv) => {
       index += 1;
     } else if (arg === "--database") {
       options.database = argv[index + 1];
+      index += 1;
+    } else if (arg === "--preview-output") {
+      options.previewOutputPath = argv[index + 1];
       index += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -140,6 +146,25 @@ const trimText = (value, fallback, maxLength) => {
   return text.slice(0, maxLength);
 };
 
+const compactText = (value, maxLength) => {
+  const text = cleanText(value, 1000);
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  const words = text.split(/\s+/).filter(Boolean);
+  let result = "";
+  for (const word of words) {
+    const candidate = result ? `${result} ${word}` : word;
+    if (candidate.length > maxLength) {
+      break;
+    }
+    result = candidate;
+  }
+
+  return result || text.slice(0, maxLength);
+};
+
 const unwrapScenePlan = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
@@ -178,7 +203,8 @@ const buildPrompt = () =>
     "Every factual scene must reference only claims_ref values from the matching ScriptDraft section.",
     "Every factual scene that uses claims_ref must use the source card implied by that section citation.",
     "Split long narration into multiple micro-scenes. Each factual scene subtitle_text must be one sentence or one compact phrase copied exactly from the matching ScriptDraft section.",
-    "Aim for 3 to 5 seconds per scene and avoid subtitle_text longer than 120 characters.",
+    "Aim for 3 to 5 seconds per scene. Keep subtitle_text under 120 characters.",
+    "Keep every on_screen_text item under 60 characters and total on_screen_text per scene under 120 characters.",
     `Return no more than ${MAX_SCENES} scenes including hook and outro.`,
     "Use Vietnamese with tone marks for on_screen_text and subtitle_text.",
     "Return strict JSON only, with a top-level scenes array or a ScenePlan object.",
@@ -211,8 +237,31 @@ const normalizeClaimsRef = (section) =>
 
 const toTextArray = (value, fallback) => {
   const values = Array.isArray(value) ? value : [value];
-  const normalized = values.map((item) => cleanText(item, 120)).filter(Boolean).slice(0, 4);
-  return normalized.length > 0 ? normalized : [fallback];
+  const fallbackText = compactText(fallback, MAX_ON_SCREEN_TEXT_ITEM_LENGTH);
+  const normalized = values
+    .map((item) => compactText(item, MAX_ON_SCREEN_TEXT_ITEM_LENGTH))
+    .filter(Boolean)
+    .slice(0, 4);
+  const candidates = normalized.length > 0 ? normalized : [fallbackText];
+  const budgeted = [];
+  let totalLength = 0;
+
+  for (const candidate of candidates) {
+    const remainingBudget = MAX_ON_SCREEN_TEXT_TOTAL_LENGTH - totalLength;
+    if (remainingBudget <= 0) {
+      break;
+    }
+
+    const text = candidate.length <= remainingBudget ? candidate : compactText(candidate, remainingBudget);
+    if (!text) {
+      continue;
+    }
+
+    budgeted.push(text);
+    totalLength += text.length;
+  }
+
+  return budgeted.length > 0 ? budgeted : [fallbackText];
 };
 
 const getSuggestedScenes = (llmValue) => {
@@ -403,6 +452,19 @@ const validateScenePlanContract = (scenePlan) => {
     if (!Array.isArray(scene.on_screen_text) || scene.on_screen_text.length === 0) {
       errors.push(`Scene ${scene.scene_id} must have on_screen_text`);
     }
+    if (cleanText(scene.subtitle_text, 1000).length > MAX_SUBTITLE_TEXT_LENGTH) {
+      errors.push(`Scene ${scene.scene_id} subtitle_text exceeds ${MAX_SUBTITLE_TEXT_LENGTH} characters`);
+    }
+    const onScreenText = Array.isArray(scene.on_screen_text) ? scene.on_screen_text : [];
+    const totalOnScreenLength = onScreenText.reduce((total, item) => total + cleanText(item, 1000).length, 0);
+    for (const item of onScreenText) {
+      if (cleanText(item, 1000).length > MAX_ON_SCREEN_TEXT_ITEM_LENGTH) {
+        errors.push(`Scene ${scene.scene_id} on_screen_text item exceeds ${MAX_ON_SCREEN_TEXT_ITEM_LENGTH} characters`);
+      }
+    }
+    if (totalOnScreenLength > MAX_ON_SCREEN_TEXT_TOTAL_LENGTH) {
+      errors.push(`Scene ${scene.scene_id} on_screen_text total exceeds ${MAX_ON_SCREEN_TEXT_TOTAL_LENGTH} characters`);
+    }
     if (Array.isArray(scene.claims_ref) && scene.claims_ref.length > 0 && !scene.source_card) {
       errors.push(`Scene ${scene.scene_id} uses claims_ref but has no source_card`);
     }
@@ -458,14 +520,55 @@ const buildScenePlan = (scriptDraft, llmValue) => {
 
   const scenePlan = {
     schema_version: "1",
-    scene_plan_id: "scene_plan_mvp_v2_latest",
-    script_id: trimText(scriptDraft.script_id, "script_mvp_v2_latest", 120),
+    scene_plan_id: "scene_plan_mvp_v3_latest",
+    script_id: trimText(scriptDraft.script_id, "script_mvp_v3_latest", 120),
     video_format: VIDEO_FORMAT,
     scenes: withSequentialTiming(scenes, targetDurationSec),
   };
 
   validateScenePlanContract(scenePlan);
   return scenePlan;
+};
+
+const writeScenePlanPreview = (scenePlan, outputPath) => {
+  if (!outputPath) {
+    return;
+  }
+
+  const scenes = Array.isArray(scenePlan.scenes) ? scenePlan.scenes : [];
+  const factualScenes = scenes.filter((scene) => Array.isArray(scene.claims_ref) && scene.claims_ref.length > 0);
+  const factualScenesWithSourceCard = factualScenes.filter((scene) => scene.source_card);
+  const lines = [
+    "# ScenePlan Preview",
+    "",
+    `scene_plan_id: ${scenePlan.scene_plan_id}`,
+    `script_id: ${scenePlan.script_id}`,
+    `total scenes: ${scenes.length}`,
+    "",
+    "## Source Card Coverage",
+    "",
+    `factual scenes: ${factualScenes.length}`,
+    `with source card: ${factualScenesWithSourceCard.length}`,
+    `missing source card: ${factualScenes.length - factualScenesWithSourceCard.length}`,
+    "",
+    "## Scene Budget",
+    "",
+    "| scene | duration | subtitle length | on-screen total | source card |",
+    "| --- | ---: | ---: | ---: | --- |",
+  ];
+
+  for (const scene of scenes) {
+    const duration = Number(scene.end_sec - scene.start_sec).toFixed(3);
+    const subtitleLength = cleanText(scene.subtitle_text, 1000).length;
+    const onScreenTotal = (scene.on_screen_text || []).reduce((total, item) => total + cleanText(item, 1000).length, 0);
+    lines.push(
+      `| ${scene.scene_id} | ${duration}s | ${subtitleLength} | ${onScreenTotal} | ${scene.source_card ? "yes" : "no"} |`,
+    );
+  }
+
+  const resolvedOutputPath = path.resolve(outputPath);
+  mkdirSync(path.dirname(resolvedOutputPath), {recursive: true});
+  writeFileSync(resolvedOutputPath, `${lines.join("\n")}\n`, "utf-8");
 };
 
 const callOpenAI = async ({model, scriptDraft}) => {
@@ -566,6 +669,7 @@ const main = async () => {
 
   mkdirSync(path.dirname(outputPath), {recursive: true});
   writeFileSync(outputPath, `${JSON.stringify(scenePlan, null, 2)}\n`, "utf-8");
+  writeScenePlanPreview(scenePlan, options.previewOutputPath);
   console.log(`Generated LLM ScenePlan with ${scenePlan.scenes.length} scene(s): ${options.outputPath}`);
 };
 

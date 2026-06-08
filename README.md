@@ -916,8 +916,8 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Cho render đọc `ScenePlan` thật thay vì default scene mẫu
 - [x] Chia scene linh hoạt thành nhiều micro-scene để subtitle ngắn hơn
 - [x] Align scene timing theo SRT để tiếng và hình khớp hơn
-- [ ] Thêm rule giới hạn số ký tự subtitle/on-screen text mỗi scene
-- [ ] Thêm preview/debug report cho scene duration, subtitle length và source card coverage
+- [x] Thêm rule giới hạn số ký tự subtitle/on-screen text mỗi scene
+- [x] Thêm preview/debug report cho scene duration, subtitle length và source card coverage
 
 ### 8. Voice / Subtitle Agent
 
@@ -957,7 +957,7 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 .\scripts\run-worker.ps1 -Once
 npm run mvp:rank
 npm run mvp:v2:generate-script
-npm run mvp:v2:generate-scene-plan
+npm run mvp:v3:generate-scene-plan
 npm run mvp:generate-voice-text
 npm run mvp:generate-voice
 npm run mvp:align-scene-plan-timing
