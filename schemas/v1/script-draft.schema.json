@@ -83,6 +83,11 @@
           "minLength": 1,
           "maxLength": 120
         },
+        "section_type": {
+          "type": "string",
+          "description": "Narrative beat for the short video structure.",
+          "enum": ["hook", "context", "new_point", "why_it_matters", "closing"]
+        },
         "headline": {
           "type": "string",
           "description": "Short display headline for this section.",

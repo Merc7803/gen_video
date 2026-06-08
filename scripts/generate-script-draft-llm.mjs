@@ -10,6 +10,39 @@ const DEFAULT_MODEL = "gpt-4o-mini";
 const MAX_STORIES = 1;
 const CONTENT_CHUNK_SIZE = 3000;
 const MAX_SECTION_NARRATION_LENGTH = 160;
+const REQUIRED_SECTION_TYPES = ["hook", "context", "new_point", "why_it_matters", "closing"];
+const SECTION_TYPE_ALIASES = new Map([
+  ["hook", "hook"],
+  ["opening", "hook"],
+  ["intro", "hook"],
+  ["context", "context"],
+  ["background", "context"],
+  ["boi_canh", "context"],
+  ["new", "new_point"],
+  ["new_point", "new_point"],
+  ["main_point", "new_point"],
+  ["diem_moi", "new_point"],
+  ["why", "why_it_matters"],
+  ["why_it_matters", "why_it_matters"],
+  ["importance", "why_it_matters"],
+  ["dang_chu_y", "why_it_matters"],
+  ["closing", "closing"],
+  ["ending", "closing"],
+  ["conclusion", "closing"],
+  ["ket", "closing"],
+]);
+const GENERIC_SPECIFIC_TERM_DENYLIST = new Set([
+  "ai",
+  "voice",
+  "speech",
+  "the",
+  "this",
+  "that",
+  "agent",
+  "model",
+  "audio",
+  "realtime",
+]);
 
 const generatedRunId = (agent) => `${agent}-${new Date().toISOString().replace(/[^0-9A-Za-z]+/g, "-").replace(/-$/g, "")}`;
 
@@ -273,8 +306,12 @@ const buildPrompt = () =>
     "Do not add numbers, product names, timelines, conclusions, causes, or background context that are not present in the input.",
     "Every factual claim in narration must be supported by citations[] from the same input story.",
     "Use only claim IDs listed in the input claims array for claims_ref.",
+    "Structure the video as exactly five narrative beats in this order: hook, context, new_point, why_it_matters, closing.",
+    "Every section must include section_type with one of those exact values.",
+    "The hook should name the concrete article detail, context should explain only source-provided context, new_point should state the update, why_it_matters should explain why that sourced update matters, and closing should recap without adding new facts.",
     "Split the script into short sections: one section should contain one sentence or one compact idea, ideally under 160 characters.",
     "Do not merge multiple facts into one long section.",
+    "If content_chunks contain concrete details such as product names, numbers, latency, languages, dates, or named capabilities, the narration must include at least one of those concrete details instead of generic commentary.",
     "Use Vietnamese with tone marks.",
     "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
     "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, and source_links.",
@@ -352,6 +389,14 @@ const normalizeCitationArray = (value) => {
   return value.map((citation) => toCitation(citation, citation)).filter(Boolean);
 };
 
+const normalizeSectionType = (section, index) => {
+  const rawType = cleanText(section.section_type || section.type || section.stage || section.role, 80)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return SECTION_TYPE_ALIASES.get(rawType) || REQUIRED_SECTION_TYPES[index] || "context";
+};
+
 const normalizeScriptDraft = (value, sourceLockedStories) => {
   const scriptDraft = unwrapScriptDraft(value);
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
@@ -363,6 +408,7 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
     const baseSection = {
       section_id: cleanText(section.section_id, 120) || `section_${index + 1}`,
       story_id: cleanText(section.story_id, 120) || sourceStory?.story_id || `story_${index + 1}`,
+      section_type: normalizeSectionType(section, index),
       headline: cleanText(section.headline || section.title || sourceStory?.title, 160),
       narration: cleanText(section.narration || section.text || section.script || sourceStory?.claims?.[0]?.text || sourceStory?.summary, 1000),
       claims_ref: claimsRef,
@@ -398,6 +444,59 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
   };
 };
 
+const normalizeComparableText = (value) =>
+  cleanArticleContent(value)
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+const specificDetailsForStory = (story) => {
+  const terms = new Set();
+  const sourceText = [
+    story?.title,
+    story?.summary,
+    ...(story?.matched_evidence || []),
+    ...(story?.claims || []).map((claim) => claim.text),
+    ...(story?.content_chunks || []).map((chunk) => chunk.text),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  for (const match of sourceText.matchAll(/\b[A-Z][A-Za-z0-9-]{2,}\b/g)) {
+    const term = match[0];
+    if (!GENERIC_SPECIFIC_TERM_DENYLIST.has(term.toLowerCase())) {
+      terms.add(term);
+    }
+  }
+
+  for (const match of sourceText.matchAll(/\b\d+(?:\.\d+)?\s*(?:milliseconds|millisecond|ms|seconds|second|languages|language|models|model|tokens|percent|%)\b/gi)) {
+    terms.add(match[0]);
+  }
+
+  return [...terms].slice(0, 20);
+};
+
+const validateSpecificDetailsUsed = (scriptDraft, sourceLockedStories, errors) => {
+  const storyById = new Map(sourceLockedStories.map((story) => [story.story_id, story]));
+  const fallbackStory = sourceLockedStories[0];
+
+  for (const section of scriptDraft.sections || []) {
+    const sourceStory = storyById.get(section.story_id) || fallbackStory;
+    const specificDetails = specificDetailsForStory(sourceStory);
+    if (specificDetails.length === 0) {
+      continue;
+    }
+
+    const sectionText = normalizeComparableText(`${section.headline || ""} ${section.narration || ""}`);
+    const usesSpecificDetail = specificDetails.some((term) => sectionText.includes(normalizeComparableText(term)));
+    if (!usesSpecificDetail) {
+      errors.push(
+        `ScriptDraft section ${section.section_id || "(missing section_id)"} is too generic; include a concrete detail from content_chunks such as ${specificDetails.slice(0, 3).join(", ")}`,
+      );
+    }
+  }
+};
+
 const callOpenAI = async ({model, sourceLockedStories}) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -429,7 +528,7 @@ const callOpenAI = async ({model, sourceLockedStories}) => {
   return {rawResponse, parsedResponse: parseOpenAIResponseJson(rawResponse)};
 };
 
-const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds}) => {
+const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories = []}) => {
   const errors = [];
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
 
@@ -442,12 +541,27 @@ const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds}
   if (sections.length === 0) {
     errors.push("ScriptDraft must contain at least one section");
   }
+  const sectionTypes = sections.map((section) => section.section_type).filter(Boolean);
+  if (sections.length >= REQUIRED_SECTION_TYPES.length) {
+    let cursor = 0;
+    for (const expectedType of REQUIRED_SECTION_TYPES) {
+      const foundIndex = sectionTypes.indexOf(expectedType, cursor);
+      if (foundIndex === -1) {
+        errors.push(`ScriptDraft is missing required video beat ${expectedType}`);
+      } else {
+        cursor = foundIndex + 1;
+      }
+    }
+  }
 
   for (const section of sections) {
     const sectionId = section.section_id || "(missing section_id)";
     const claimsRef = Array.isArray(section.claims_ref) ? section.claims_ref : [];
     const citations = Array.isArray(section.citations) ? section.citations : [];
 
+    if (section.section_type && !REQUIRED_SECTION_TYPES.includes(section.section_type)) {
+      errors.push(`ScriptDraft section ${sectionId} has invalid section_type ${section.section_type}`);
+    }
     if (claimsRef.length === 0) {
       errors.push(`ScriptDraft section ${sectionId} has no claims_ref`);
     }
@@ -477,6 +591,8 @@ const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds}
     }
   }
 
+  validateSpecificDetailsUsed(scriptDraft, sourceLockedStories, errors);
+
   if (errors.length > 0) {
     throw new Error(`ScriptDraft validation failed:\n${errors.map((error) => `- ${error}`).join("\n")}`);
   }
@@ -505,7 +621,7 @@ const main = async () => {
   let normalizedScriptDraft;
   try {
     normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories);
-    validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds});
+    validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories: stories});
   } catch (error) {
     if (shouldRecordLlmRun) {
       const artifactPath = writeLlmRunArtifact({
@@ -516,7 +632,7 @@ const main = async () => {
         model: options.model,
         promptInput: {stories},
         rawResponse: llmResult.rawResponse,
-        normalizedOutput: null,
+        normalizedOutput: normalizedScriptDraft || null,
         validation: {
           ok: false,
           errors: validationErrorsFrom(error),

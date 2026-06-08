@@ -538,7 +538,8 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("ScriptDraft validation failed", result.stderr)
         self.assertEqual(response_payload, artifact["raw_response"])
-        self.assertIsNone(artifact["normalized_output"])
+        self.assertIsNotNone(artifact["normalized_output"])
+        self.assertEqual([], artifact["normalized_output"]["sections"])
         self.assertFalse(artifact["validation"]["ok"])
         self.assertIn("at least one section", "; ".join(artifact["validation"]["errors"]))
 
@@ -807,6 +808,260 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assertEqual(["story_42_claim_1"], payload["sections"][0]["claims_ref"])
         self.assertEqual("https://example.com/voice-ai", payload["sections"][0]["citations"][0]["url"])
         self.assertEqual(["https://example.com/voice-ai"], payload["source_links"])
+
+    def test_llm_script_writer_enforces_required_video_structure(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Aura-2 improves voice agent latency",
+                                "summary": "Aura-2 reduces voice agent latency.",
+                                "content_text": (
+                                    "The article says Aura-2 reduces endpointing latency to "
+                                    "300 milliseconds for realtime voice agents."
+                                ),
+                                "url": "https://example.com/aura-2",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "Aura-2 reduces endpointing latency to 300 milliseconds.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/aura-2",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Aura-2 improves voice agent latency",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Aura-2 co diem moi cho voice agent.",
+                        "sections": [
+                            {
+                                "section_type": "hook",
+                                "section_id": "section_1",
+                                "story_id": "story_42",
+                                "headline": "Hook",
+                                "narration": "Aura-2 dang nham toi voice agent realtime.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/aura-2",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Aura-2 improves voice agent latency",
+                                    }
+                                ],
+                            },
+                            {
+                                "section_type": "context",
+                                "section_id": "section_2",
+                                "story_id": "story_42",
+                                "headline": "Boi canh",
+                                "narration": "Bai viet noi ve Aura-2 trong voice agent realtime.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/aura-2",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Aura-2 improves voice agent latency",
+                                    }
+                                ],
+                            },
+                            {
+                                "section_type": "new_point",
+                                "section_id": "section_3",
+                                "story_id": "story_42",
+                                "headline": "Diem moi",
+                                "narration": "Diem moi la endpointing latency giam xuong 300 milliseconds.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/aura-2",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Aura-2 improves voice agent latency",
+                                    }
+                                ],
+                            },
+                            {
+                                "section_type": "why_it_matters",
+                                "section_id": "section_4",
+                                "story_id": "story_42",
+                                "headline": "Dang chu y",
+                                "narration": "Chi tiet 300 milliseconds quan trong voi hoi thoai bang giong noi.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/aura-2",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Aura-2 improves voice agent latency",
+                                    }
+                                ],
+                            },
+                            {
+                                "section_type": "closing",
+                                "section_id": "section_5",
+                                "story_id": "story_42",
+                                "headline": "Ket",
+                                "narration": "Tom lai, Aura-2 tap trung vao endpointing latency cua voice agent.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/aura-2",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Aura-2 improves voice agent latency",
+                                    }
+                                ],
+                            },
+                        ],
+                        "closing": "Do la diem chinh ve Aura-2.",
+                        "source_links": ["https://example.com/aura-2"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual(
+            ["hook", "context", "new_point", "why_it_matters", "closing"],
+            [section["section_type"] for section in payload["sections"]],
+        )
+
+    def test_llm_script_writer_rejects_generic_script_when_source_has_specific_details(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Aura-2 improves voice agent latency",
+                                "summary": "Aura-2 reduces voice agent latency.",
+                                "content_text": (
+                                    "The article says Aura-2 reduces endpointing latency to "
+                                    "300 milliseconds for realtime voice agents."
+                                ),
+                                "url": "https://example.com/aura-2",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "Aura-2 reduces endpointing latency to 300 milliseconds.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/aura-2",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Aura-2 improves voice agent latency",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            generic_section = {
+                "section_id": "section_1",
+                "story_id": "story_42",
+                "headline": "Voice AI",
+                "narration": "Bai viet cho thay AI giong noi dang phat trien va co nhieu diem dang chu y.",
+                "claims_ref": ["story_42_claim_1"],
+                "citations": [
+                    {
+                        "url": "https://example.com/aura-2",
+                        "source_id": "voice-ai-news",
+                        "title": "Aura-2 improves voice agent latency",
+                    }
+                ],
+            }
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Tin ve AI giong noi.",
+                        "sections": [
+                            {**generic_section, "section_type": "hook", "section_id": "section_1"},
+                            {**generic_section, "section_type": "context", "section_id": "section_2"},
+                            {**generic_section, "section_type": "new_point", "section_id": "section_3"},
+                            {**generic_section, "section_type": "why_it_matters", "section_id": "section_4"},
+                            {**generic_section, "section_type": "closing", "section_id": "section_5"},
+                        ],
+                        "closing": "Het.",
+                        "source_links": ["https://example.com/aura-2"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("too generic", result.stderr)
 
     def test_llm_script_writer_source_payload_uses_top_story_full_content_chunks(self) -> None:
         ranked_stories = {

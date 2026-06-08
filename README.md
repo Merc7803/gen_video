@@ -900,9 +900,9 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Validate `ScriptDraft` bằng JSON schema trước khi lưu
 - [x] Lưu output vào `data/script-drafts/latest.json`
 - [x] Chia script thành các section ngắn hơn để tránh subtitle quá dài
-- [ ] Chuẩn hóa cấu trúc video: hook -> bối cảnh -> điểm mới -> vì sao đáng chú ý -> kết
-- [ ] Thêm rule kiểm tra script không nói chung chung nếu bài viết có chi tiết cụ thể trong `content_chunks`
-- [ ] Lưu raw LLM response và normalized `ScriptDraft` để so sánh khi debug
+- [x] Chuẩn hóa cấu trúc video: hook -> bối cảnh -> điểm mới -> vì sao đáng chú ý -> kết
+- [x] Thêm rule kiểm tra script không nói chung chung nếu bài viết có chi tiết cụ thể trong `content_chunks`
+- [x] Lưu raw LLM response và normalized `ScriptDraft` để so sánh khi debug
 
 ### 7. Scene Planner Agent
 
