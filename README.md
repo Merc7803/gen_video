@@ -841,8 +841,8 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Gửi payload bài viết đầy đủ đã extract vào LLM relevance gate thay vì chỉ gửi đoạn `content_text` rút gọn
 - [x] Tạo chiến lược cắt/trích nội dung có cấu trúc khi bài quá dài: giữ title, lead, headings, đoạn đầu, đoạn có keyword Speech/Conversational AI và metadata nguồn
 - [x] Giới hạn token gửi sang LLM để kiểm soát chi phí
-- [ ] Chuẩn hóa output extraction để luôn có `title`, `summary`, `content_text`, `published_at`, `url`, `source_id` và `raw_payload_ref`
-- [ ] Thêm test/eval cho bài extract thiếu body, bài quá ngắn, bài chỉ có RSS summary và bài cần fallback metadata
+- [x] Chuẩn hóa output extraction để luôn có `title`, `summary`, `content_text`, `published_at`, `url`, `source_id` và `raw_payload_ref`
+- [x] Thêm test/eval cho bài extract thiếu body, bài quá ngắn, bài chỉ có RSS summary và bài cần fallback metadata
 
 ### 3. Relevance Filter Agent
 

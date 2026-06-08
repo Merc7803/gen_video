@@ -10,7 +10,7 @@ from typing import Callable, Iterator, Protocol
 from crawling_agent.config import Settings, load_sources
 from crawling_agent.domain import ArticleCandidate, CrawlStep, Source
 from crawling_agent.extraction import ArticleLLMPayload
-from crawling_agent.extraction.article import ExtractedArticle, extract_article_html
+from crawling_agent.extraction.article import ExtractedArticle, extract_article_html, normalize_extraction_output
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
 from crawling_agent.ingestion.crawl_window import INITIAL_CRAWL_WINDOW_DAYS, apply_crawl_window, commit_crawl_window_cursor
 from crawling_agent.ingestion.fetch import FetchPolicy, WebFetchResponse, WebFetcher
@@ -318,20 +318,31 @@ class CrawlRunner:
             body=response.body,
             content_type="text/html",
         )
-        extracted = self.article_extractor(response.body, url=response.url)
-        raw_metadata = dict(candidate.raw_metadata if isinstance(candidate.raw_metadata, dict) else {})
-        raw_metadata["raw_payload_ref"] = raw_payload_ref
-        raw_metadata["extraction"] = {
-            "engine": "trafilatura",
-            "status": "success",
-            "metadata": extracted.metadata or {},
-        }
+        extracted: ExtractedArticle | None = None
+        extraction_error: Exception | None = None
+        try:
+            extracted = self.article_extractor(response.body, url=response.url)
+        except Exception as exc:
+            extraction_error = exc
+        output = normalize_extraction_output(
+            title=candidate.title,
+            summary=candidate.summary,
+            content_text=candidate.content_text,
+            published_at=candidate.published_at,
+            url=candidate.url,
+            source_id=candidate.source_id,
+            raw_payload_ref=raw_payload_ref,
+            raw_metadata=dict(candidate.raw_metadata if isinstance(candidate.raw_metadata, dict) else {}),
+            extracted=extracted,
+            extraction_error=extraction_error,
+        )
         return replace(
             candidate,
-            content_text=extracted.text,
-            summary=extracted.summary or candidate.summary,
-            language=extracted.language or candidate.language,
-            raw_metadata=raw_metadata,
+            title=output.title,
+            content_text=output.content_text,
+            summary=output.summary,
+            language=(extracted.language if extracted else None) or candidate.language,
+            raw_metadata=output.raw_metadata,
         )
 
 

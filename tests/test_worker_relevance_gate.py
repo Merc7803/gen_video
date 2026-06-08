@@ -331,7 +331,7 @@ class WorkerRelevanceGateTests(unittest.TestCase):
             extractor = FakeArticleExtractor(
                 {
                     "https://example.com/voice-ai": ExtractedArticle(
-                        text="Full article: realtime voice AI improves speech recognition latency.",
+                        text="Full article: realtime voice AI improves speech recognition latency. " * 20,
                         summary="Realtime voice AI improves speech recognition.",
                         language="en",
                         metadata={"title": "Realtime voice AI release"},
@@ -365,6 +365,59 @@ class WorkerRelevanceGateTests(unittest.TestCase):
         self.assertIn("speech recognition latency", articles[0]["content_text"])
         self.assertEqual("en", articles[0]["language"])
 
+    def test_store_candidates_falls_back_to_rss_summary_when_extracted_body_is_too_short(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite3"
+            initialize_database(db_path)
+            settings = Settings(database_path=db_path, **{"openai_api_key": TEST_OPENAI_KEY})
+            article = candidate(
+                "Speech AI summary-only story",
+                "https://example.com/summary-only",
+                "RSS summary says the release improves voice agents for speech AI workflows.",
+            )
+            fetcher = FakeArticleFetcher({"https://example.com/summary-only": b"<html>short</html>"})
+            extractor = FakeArticleExtractor(
+                {
+                    "https://example.com/summary-only": ExtractedArticle(
+                        text="Tiny body.",
+                        summary=None,
+                        language="en",
+                        metadata={},
+                    )
+                }
+            )
+            relevance_agent = FakeRelevanceFilterAgent("Speech AI summary-only story")
+            runner = CrawlRunner(
+                settings,
+                relevance_filter_agent=relevance_agent,
+                article_fetcher=fetcher,
+                article_extractor=extractor,
+            )
+            source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
+
+            with connect(db_path) as connection:
+                repo = Repository(connection)
+                repo.upsert_sources([source])
+                repo.create_run("run1", 1)
+
+                inserted, duplicates = runner._store_candidates(repo, "run1", source, [article])
+
+                articles = repo.list_articles()
+
+        self.assertEqual(1, inserted)
+        self.assertEqual(0, duplicates)
+        self.assertEqual(
+            "RSS summary says the release improves voice agents for speech AI workflows.",
+            relevance_agent.payloads[0].full_text,
+        )
+        self.assertEqual(
+            "RSS summary says the release improves voice agents for speech AI workflows.",
+            articles[0]["content_text"],
+        )
+        self.assertEqual("fallback", articles[0]["raw_metadata"]["extraction"]["status"])
+        self.assertEqual("body_too_short", articles[0]["raw_metadata"]["extraction"]["fallback_reason"])
+        self.assertTrue(articles[0]["raw_metadata"]["raw_payload_ref"])
+
     def test_store_candidates_skips_extract_failures_without_failing_source(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "test.sqlite3"
@@ -373,7 +426,7 @@ class WorkerRelevanceGateTests(unittest.TestCase):
             failing = candidate(
                 "Voice AI page with broken html",
                 "https://example.com/broken",
-                "Voice AI article.",
+                "",
             )
             passing = candidate(
                 "Speech AI latency update",

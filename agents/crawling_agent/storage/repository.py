@@ -280,6 +280,7 @@ class Repository:
         self,
         article_id: int,
         *,
+        title: str,
         content_text: str,
         summary: str | None,
         language: str | None,
@@ -288,10 +289,10 @@ class Repository:
         self.connection.execute(
             """
             UPDATE articles
-            SET content_text = ?, summary = ?, language = ?, raw_metadata_json = ?
+            SET title = ?, content_text = ?, summary = ?, language = ?, raw_metadata_json = ?
             WHERE id = ?
             """,
-            (content_text, summary, language, json.dumps(raw_metadata), article_id),
+            (title, content_text, summary, language, json.dumps(raw_metadata), article_id),
         )
         self.connection.commit()
 
