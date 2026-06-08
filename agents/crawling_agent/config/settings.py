@@ -6,6 +6,7 @@ from pathlib import Path
 
 from crawling_agent.relevance import (
     DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD,
+    DEFAULT_RELEVANCE_FILTER_MODE,
     DEFAULT_RELEVANCE_FILTER_MODEL,
 )
 
@@ -33,6 +34,7 @@ class Settings:
     openai_api_key: str | None = None
     relevance_filter_model: str = DEFAULT_RELEVANCE_FILTER_MODEL
     relevance_filter_confidence_threshold: float = DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD
+    relevance_filter_mode: str = DEFAULT_RELEVANCE_FILTER_MODE
 
     @classmethod
     def from_env(cls, env_file: str | Path = ".env") -> "Settings":
@@ -52,6 +54,7 @@ class Settings:
                     str(DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD),
                 )
             ),
+            "relevance_filter_mode": os.getenv("RELEVANCE_FILTER_MODE", DEFAULT_RELEVANCE_FILTER_MODE).lower(),
         }
         values["openai_api_key"] = os.getenv("OPENAI_API_KEY") or None
         return cls(**values)

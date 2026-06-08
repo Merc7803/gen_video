@@ -7,7 +7,7 @@ from pathlib import Path
 
 from crawling_agent.domain import ArticleCandidate, Source
 from crawling_agent.extraction import canonicalize_url, content_hash
-from crawling_agent.ingestion.crawl_window import apply_crawl_window, commit_crawl_window_cursor
+from crawling_agent.ingestion.crawl_window import INITIAL_CRAWL_WINDOW_DAYS, apply_crawl_window, commit_crawl_window_cursor
 from crawling_agent.storage import Repository, connect, initialize_database
 
 
@@ -27,7 +27,7 @@ def candidate(title: str, published_at: datetime | None, discovered_at: datetime
 
 
 class CrawlWindowTests(unittest.TestCase):
-    def test_first_crawl_keeps_only_candidates_from_last_seven_days(self) -> None:
+    def test_first_crawl_keeps_only_candidates_from_default_twenty_day_window(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "test.sqlite3"
             initialize_database(db_path)
@@ -36,13 +36,14 @@ class CrawlWindowTests(unittest.TestCase):
                 source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
                 repo.upsert_sources([source])
                 recent = candidate("Recent speech AI", NOW - timedelta(days=2), NOW)
-                outside_week = candidate("Older speech AI", NOW - timedelta(days=10), NOW - timedelta(days=10))
+                inside_default_window = candidate("Older speech AI", NOW - timedelta(days=10), NOW - timedelta(days=10))
                 old = candidate("Old speech AI", NOW - timedelta(days=31), NOW - timedelta(days=31))
 
-                result = apply_crawl_window(repo, source, [recent, outside_week, old], now=NOW)
+                result = apply_crawl_window(repo, source, [recent, inside_default_window, old], now=NOW)
 
-                self.assertEqual([recent], result.candidates)
-                self.assertEqual(2, result.skipped_initial_window)
+                self.assertEqual(20, INITIAL_CRAWL_WINDOW_DAYS)
+                self.assertEqual([recent, inside_default_window], result.candidates)
+                self.assertEqual(1, result.skipped_initial_window)
                 self.assertEqual(0, result.skipped_before_cursor)
                 self.assertIsNone(repo.get_source_cursor("src"))
 

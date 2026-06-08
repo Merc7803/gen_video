@@ -15,6 +15,7 @@ from crawling_agent.domain import Source
 from crawling_agent.extraction import ArticleLLMPayload
 from crawling_agent.relevance import (
     ArticleRelevanceDecision,
+    KeywordRelevanceFilterAgent,
     OpenAIRelevanceClient,
     RelevanceFilterAgent,
     RelevanceFilterConfigurationError,
@@ -38,15 +39,20 @@ class FakeRelevanceClient:
         return self.response
 
 
-def payload(article_id: int = 7) -> ArticleLLMPayload:
+def payload(
+    article_id: int = 7,
+    *,
+    title: str = "OpenAI improves speech model latency",
+    content_text: str = "The article explains lower latency for speech AI systems.",
+) -> ArticleLLMPayload:
     return ArticleLLMPayload(
         article_id=article_id,
-        title="OpenAI improves speech model latency",
+        title=title,
         summary="Speech model update focuses on responsiveness.",
         source_id="openai-news",
         url="https://openai.com/news/speech",
         published_at="2026-06-04T08:00:00+00:00",
-        content_text="The article explains lower latency for speech AI systems.",
+        content_text=content_text,
     )
 
 
@@ -75,6 +81,7 @@ class RelevanceFilterTests(unittest.TestCase):
                         "OPENAI_API_KEY" + "=" + TEST_OPENAI_KEY,
                         "RELEVANCE_FILTER_MODEL=gpt-test",
                         "RELEVANCE_FILTER_CONFIDENCE_THRESHOLD=0.82",
+                        "RELEVANCE_FILTER_MODE=keyword",
                     ]
                 ),
                 encoding="utf-8",
@@ -84,12 +91,14 @@ class RelevanceFilterTests(unittest.TestCase):
                 "OPENAI_API_KEY",
                 "RELEVANCE_FILTER_MODEL",
                 "RELEVANCE_FILTER_CONFIDENCE_THRESHOLD",
+                "RELEVANCE_FILTER_MODE",
             ):
                 settings = Settings.from_env(env_path)
 
         self.assertEqual(TEST_OPENAI_KEY, settings.openai_api_key)
         self.assertEqual("gpt-test", settings.relevance_filter_model)
         self.assertEqual(0.82, settings.relevance_filter_confidence_threshold)
+        self.assertEqual("keyword", settings.relevance_filter_mode)
 
     def test_missing_openai_key_fails_fast(self) -> None:
         config = RelevanceFilterConfig(None, model="gpt-test", confidence_threshold=0.7)
@@ -102,7 +111,7 @@ class RelevanceFilterTests(unittest.TestCase):
 
         self.assertIn("Speech AI", prompt)
         self.assertIn("Conversational AI", prompt)
-        self.assertIn("is_relevant", prompt)
+        self.assertIn("decision", prompt)
         self.assertIn("confidence", prompt)
 
     def test_prompt_limits_conversational_ai_to_voice_or_audio_scope(self) -> None:
@@ -115,10 +124,8 @@ class RelevanceFilterTests(unittest.TestCase):
     def test_classifies_payload_and_applies_confidence_threshold(self) -> None:
         client = FakeRelevanceClient(
             {
-                "is_relevant": True,
-                "topic": "speech_ai",
+                "decision": "accept",
                 "topic_scope": "speech_ai",
-                "relevance_level": "primary_relevant",
                 "confidence": 0.91,
                 "matched_evidence": ["The article discusses speech model latency."],
                 "reason": "Article discusses speech model latency.",
@@ -152,8 +159,7 @@ class RelevanceFilterTests(unittest.TestCase):
     def test_classifies_secondary_relevant_story_without_passing_primary_gate(self) -> None:
         client = FakeRelevanceClient(
             {
-                "is_relevant": True,
-                "topic": "conversational_ai",
+                "decision": "accept",
                 "topic_scope": "conversational_ai",
                 "relevance_level": "secondary_relevant",
                 "confidence": 0.86,
@@ -176,10 +182,8 @@ class RelevanceFilterTests(unittest.TestCase):
     def test_rejects_relevant_response_without_matched_evidence(self) -> None:
         client = FakeRelevanceClient(
             {
-                "is_relevant": True,
-                "topic": "speech_ai",
+                "decision": "accept",
                 "topic_scope": "speech_ai",
-                "relevance_level": "primary_relevant",
                 "confidence": 0.91,
                 "matched_evidence": [],
                 "reason": "Claims Speech AI relevance without evidence.",
@@ -194,7 +198,7 @@ class RelevanceFilterTests(unittest.TestCase):
         with self.assertRaisesRegex(RelevanceFilterResponseError, "matched_evidence"):
             agent.classify(payload())
 
-    def test_rejects_non_boolean_relevance_response(self) -> None:
+    def test_rejects_response_missing_fixed_decision_field(self) -> None:
         client = FakeRelevanceClient(
             {
                 "is_relevant": "false",
@@ -209,16 +213,17 @@ class RelevanceFilterTests(unittest.TestCase):
             client=client,
         )
 
-        with self.assertRaisesRegex(RelevanceFilterResponseError, "is_relevant"):
+        with self.assertRaisesRegex(RelevanceFilterResponseError, "decision"):
             agent.classify(payload())
 
-    def test_rejects_topic_outside_speech_or_conversational_ai_scope(self) -> None:
+    def test_rejects_unknown_fixed_decision_value(self) -> None:
         client = FakeRelevanceClient(
             {
-                "is_relevant": True,
-                "topic": "generic_ai",
+                "decision": "maybe",
                 "confidence": 0.91,
                 "reason": "Article discusses generic AI.",
+                "matched_evidence": [],
+                "topic_scope": "out_of_scope",
                 "reject_reason": None,
             }
         )
@@ -227,16 +232,17 @@ class RelevanceFilterTests(unittest.TestCase):
             client=client,
         )
 
-        with self.assertRaisesRegex(RelevanceFilterResponseError, "topic"):
+        with self.assertRaisesRegex(RelevanceFilterResponseError, "decision"):
             agent.classify(payload())
 
     def test_rejects_confidence_outside_unit_interval(self) -> None:
         client = FakeRelevanceClient(
             {
-                "is_relevant": True,
-                "topic": "speech_ai",
+                "decision": "accept",
+                "topic_scope": "speech_ai",
                 "confidence": 1.2,
                 "reason": "Article discusses speech model latency.",
+                "matched_evidence": ["speech model latency"],
                 "reject_reason": None,
             }
         )
@@ -268,9 +274,9 @@ class RelevanceFilterTests(unittest.TestCase):
             request=request,
             json={
                 "output_text": (
-                    '{"is_relevant": false, "topic": null, "confidence": 0.1, '
+                    '{"decision": "reject", "confidence": 0.1, '
                     '"reason": "Out of scope.", "reject_reason": "generic_ai", '
-                    '"topic_scope": "out_of_scope", "relevance_level": "out_of_scope", '
+                    '"topic_scope": "out_of_scope", '
                     '"matched_evidence": []}'
                 )
             },
@@ -281,8 +287,68 @@ class RelevanceFilterTests(unittest.TestCase):
             result = client.classify(model="gpt-test", prompt="prompt", payload={"title": "Generic AI"})
 
         self.assertEqual(2, post.call_count)
-        self.assertFalse(result["is_relevant"])
+        self.assertEqual("reject", result["decision"])
         self.assertEqual("generic_ai", result["reject_reason"])
+
+    def test_keyword_filter_can_be_explicitly_used_without_openai_key_for_local_dev(self) -> None:
+        agent = KeywordRelevanceFilterAgent()
+
+        decision = agent.classify(
+            payload(
+                content_text=(
+                    "Deepgram released an audio AI update for voice agents, "
+                    "speech recognition, and realtime transcription workflows."
+                )
+            )
+        )
+
+        self.assertTrue(decision.is_relevant)
+        self.assertEqual("speech_ai", decision.topic)
+        self.assertEqual("primary_relevant", decision.relevance_level)
+        self.assertGreaterEqual(decision.confidence, 0.7)
+        self.assertTrue(decision.matched_evidence)
+
+    def test_keyword_eval_set_accepts_voice_scope_and_rejects_generic_ai(self) -> None:
+        agent = KeywordRelevanceFilterAgent()
+        cases = [
+            (
+                payload(
+                    1,
+                    title="Speech recognition model improves ASR accuracy",
+                    content_text="The product improves ASR, speech recognition, and transcription for calls.",
+                ),
+                True,
+            ),
+            (
+                payload(
+                    2,
+                    title="Voice agent handles phone conversations",
+                    content_text="The voice agent can answer customer phone calls using audio AI.",
+                ),
+                True,
+            ),
+            (
+                payload(
+                    3,
+                    title="New generic LLM coding assistant",
+                    content_text="The model helps developers write code and call tools in agent workflows.",
+                ),
+                False,
+            ),
+            (
+                payload(
+                    4,
+                    title="Cloud revenue rises this quarter",
+                    content_text="The company reported revenue growth for infrastructure services.",
+                ),
+                False,
+            ),
+        ]
+
+        decisions = [agent.classify(case_payload) for case_payload, _expected in cases]
+
+        self.assertEqual([expected for _payload, expected in cases], [decision.is_relevant for decision in decisions])
+        self.assertEqual("generic_ai_without_voice_scope", decisions[2].reject_reason)
 
     def test_repository_saves_decision_for_audit_debug(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

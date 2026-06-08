@@ -1,7 +1,9 @@
 from crawling_agent.relevance.filter import (
     ArticleRelevanceDecision,
+    DEFAULT_RELEVANCE_FILTER_MODE,
     DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD,
     DEFAULT_RELEVANCE_FILTER_MODEL,
+    KeywordRelevanceFilterAgent,
     OpenAIRelevanceClient,
     RelevanceFilterAgent,
     RelevanceFilterConfigurationError,
@@ -12,8 +14,10 @@ from crawling_agent.relevance.filter import (
 
 __all__ = [
     "ArticleRelevanceDecision",
+    "DEFAULT_RELEVANCE_FILTER_MODE",
     "DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD",
     "DEFAULT_RELEVANCE_FILTER_MODEL",
+    "KeywordRelevanceFilterAgent",
     "OpenAIRelevanceClient",
     "RelevanceFilterAgent",
     "RelevanceFilterConfigurationError",

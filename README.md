@@ -852,11 +852,11 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Chỉ pass bài có `is_relevant=true`, `confidence` đạt ngưỡng tối thiểu và có ít nhất một `matched_evidence`
 - [x] Reject bài chỉ nhắc AI chung chung, agent/tooling/model release/dev infra nếu không có liên hệ rõ với speech, voice, audio, TTS, ASR, chatbot hoặc conversational UX
 - [x] Lưu `topic`, `confidence`, `reason` và `reject_reason` để audit/debug nguồn nhiễu
-- [ ] Làm rõ scope mới: Speech AI / Conversational AI ở đây ưu tiên các bài liên quan tới giọng nói, voice interface, speech recognition, TTS, audio AI, voice agent hoặc hội thoại bằng giọng nói
-- [ ] Ép LLM trả `decision`, `reason`, `matched_evidence[]`, `confidence`, `topic_scope` và `reject_reason` theo JSON schema cố định
-- [ ] Tạo eval set nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI, bài AI chung chung dễ lọt và bài không liên quan
-- [ ] Thêm metric theo source: số bài gửi LLM, số bài accepted, số bài rejected, acceptance rate và top reject reasons
-- [ ] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
+- [x] Làm rõ scope mới: Speech AI / Conversational AI ở đây ưu tiên các bài liên quan tới giọng nói, voice interface, speech recognition, TTS, audio AI, voice agent hoặc hội thoại bằng giọng nói
+- [x] Ép LLM trả `decision`, `reason`, `matched_evidence[]`, `confidence`, `topic_scope` và `reject_reason` theo JSON schema cố định
+- [x] Tạo eval set nhỏ gồm bài đúng Speech AI, đúng voice-focused Conversational AI, bài AI chung chung dễ lọt và bài không liên quan
+- [x] Thêm metric theo source: số bài gửi LLM, số bài accepted, số bài rejected, acceptance rate và top reject reasons
+- [x] Có chế độ fallback keyword filter cho local dev khi thiếu OpenAI key
 
 ### 4. Database / Storage
 

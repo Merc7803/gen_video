@@ -191,6 +191,76 @@ class WorkerRelevanceGateTests(unittest.TestCase):
         self.assertEqual("Generic cloud funding", rejected_extra["candidate"]["title"])
         self.assertFalse(rejected_extra["relevance_decision"]["is_relevant"])
 
+    def test_store_candidates_logs_relevance_metrics_by_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite3"
+            initialize_database(db_path)
+            settings = Settings(database_path=db_path, **{"openai_api_key": TEST_OPENAI_KEY})
+            source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
+            accepted = candidate(
+                "Speech AI latency update",
+                "https://example.com/speech",
+                "Speech AI systems are improving response latency.",
+            )
+            rejected = candidate(
+                "Generic cloud funding",
+                "https://example.com/cloud",
+                "A generic enterprise cloud funding article.",
+            )
+            relevance_agent = FakeRelevanceFilterAgent("Speech AI latency update")
+            fetcher = FakeArticleFetcher(
+                {
+                    "https://example.com/speech": b"<html>speech</html>",
+                    "https://example.com/cloud": b"<html>cloud</html>",
+                }
+            )
+            extractor = FakeArticleExtractor(
+                {
+                    "https://example.com/speech": ExtractedArticle(
+                        text="Speech AI systems are improving response latency.",
+                        summary="Speech AI systems are improving response latency.",
+                        language="en",
+                        metadata={},
+                    ),
+                    "https://example.com/cloud": ExtractedArticle(
+                        text="A generic enterprise cloud funding article.",
+                        summary="A generic enterprise cloud funding article.",
+                        language="en",
+                        metadata={},
+                    ),
+                }
+            )
+            runner = CrawlRunner(
+                settings,
+                relevance_filter_agent=relevance_agent,
+                article_fetcher=fetcher,
+                article_extractor=extractor,
+            )
+
+            with connect(db_path) as connection:
+                repo = Repository(connection)
+                repo.upsert_sources([source])
+                repo.create_run("run1", 1)
+
+                runner._store_candidates(repo, "run1", source, [accepted, rejected])
+
+                metric_log = connection.execute(
+                    """
+                    SELECT extra_json
+                    FROM app_logs
+                    WHERE event = 'relevance_source_metrics'
+                    """
+                ).fetchone()
+
+        self.assertIsNotNone(metric_log)
+        metrics = json.loads(metric_log["extra_json"])["metrics"]
+        self.assertEqual("src", metrics["source_id"])
+        self.assertEqual(2, metrics["sent_to_llm"])
+        self.assertEqual(1, metrics["accepted"])
+        self.assertEqual(1, metrics["rejected"])
+        self.assertEqual(0.5, metrics["acceptance_rate"])
+        self.assertEqual({"Not mainly Speech AI or Conversational AI.": 1}, metrics["top_reject_reasons"])
+
     def test_store_candidates_only_inserts_primary_relevant_articles_with_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "test.sqlite3"

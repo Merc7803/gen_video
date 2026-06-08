@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Callable, Iterator, Protocol
@@ -14,7 +15,12 @@ from crawling_agent.extraction.article import ExtractedArticle, extract_article_
 from crawling_agent.ingestion import GDELTAdapter, RateLimitError, RSSAdapter, RawPayloadContext, SourceAdapter, SourceFetchError
 from crawling_agent.ingestion.crawl_window import INITIAL_CRAWL_WINDOW_DAYS, apply_crawl_window, commit_crawl_window_cursor
 from crawling_agent.ingestion.fetch import FetchPolicy, WebFetchResponse, WebFetcher
-from crawling_agent.relevance import ArticleRelevanceDecision, RelevanceFilterAgent, RelevanceFilterConfig
+from crawling_agent.relevance import (
+    ArticleRelevanceDecision,
+    KeywordRelevanceFilterAgent,
+    RelevanceFilterAgent,
+    RelevanceFilterConfig,
+)
 from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
 
 logger = logging.getLogger(__name__)
@@ -75,10 +81,14 @@ class CrawlRunner:
             "openai_api_key": settings.openai_api_key,
             "model": settings.relevance_filter_model,
             "confidence_threshold": settings.relevance_filter_confidence_threshold,
+            "mode": settings.relevance_filter_mode,
         }
-        self.relevance_filter_agent = relevance_filter_agent or RelevanceFilterAgent(
-            config=RelevanceFilterConfig(**relevance_config_values)
-        )
+        if relevance_filter_agent is not None:
+            self.relevance_filter_agent = relevance_filter_agent
+        elif settings.relevance_filter_mode == "keyword":
+            self.relevance_filter_agent = KeywordRelevanceFilterAgent()
+        else:
+            self.relevance_filter_agent = RelevanceFilterAgent(config=RelevanceFilterConfig(**relevance_config_values))
 
     def run_once(self) -> CrawlResult:
         self._progress("Initializing database")
@@ -233,6 +243,9 @@ class CrawlRunner:
         inserted = 0
         duplicates = 0
         rejected = 0
+        sent_to_llm = 0
+        accepted_by_llm = 0
+        reject_reasons: Counter[str] = Counter()
         window = apply_crawl_window(
             repository,
             source,
@@ -249,15 +262,20 @@ class CrawlRunner:
                     _log_relevance_rejection(repository, run_id, source, candidate, _extraction_rejection(candidate, exc))
                     continue
                 try:
+                    sent_to_llm += 1
                     decision = self.relevance_filter_agent.classify(_candidate_relevance_payload(candidate))
                 except Exception as exc:
                     rejected += 1
-                    _log_relevance_rejection(repository, run_id, source, candidate, _llm_rejection(candidate, exc))
+                    decision = _llm_rejection(candidate, exc)
+                    reject_reasons[decision.reject_reason or "unknown"] += 1
+                    _log_relevance_rejection(repository, run_id, source, candidate, decision)
                     continue
                 if not decision.passes_threshold(self.settings.relevance_filter_confidence_threshold):
                     rejected += 1
+                    reject_reasons[decision.reject_reason or "below_relevance_threshold"] += 1
                     _log_relevance_rejection(repository, run_id, source, candidate, decision)
                     continue
+                accepted_by_llm += 1
                 was_inserted, _article_id = repository.insert_article(candidate)
                 if was_inserted:
                     inserted += 1
@@ -278,6 +296,15 @@ class CrawlRunner:
                     duplicates += 1
         if self.commit_source_cursor:
             commit_crawl_window_cursor(repository, source, window)
+        _log_relevance_source_metrics(
+            repository,
+            run_id,
+            source,
+            sent_to_llm=sent_to_llm,
+            accepted=accepted_by_llm,
+            rejected=rejected,
+            reject_reasons=reject_reasons,
+        )
         repository.record_step(
             CrawlStep(
                 run_id=run_id,
@@ -431,4 +458,35 @@ def _log_relevance_rejection(
             },
             "relevance_decision": decision.to_dict(),
         },
+    )
+
+
+def _log_relevance_source_metrics(
+    repository: Repository,
+    run_id: str,
+    source: Source,
+    *,
+    sent_to_llm: int,
+    accepted: int,
+    rejected: int,
+    reject_reasons: Counter[str],
+) -> None:
+    acceptance_rate = round(accepted / sent_to_llm, 4) if sent_to_llm else 0.0
+    metrics = {
+        "source_id": source.id,
+        "sent_to_llm": sent_to_llm,
+        "accepted": accepted,
+        "rejected": rejected,
+        "acceptance_rate": acceptance_rate,
+        "top_reject_reasons": dict(reject_reasons.most_common(5)),
+    }
+    repository.log(
+        "INFO",
+        logger.name,
+        "relevance metrics by source",
+        run_id=run_id,
+        source_id=source.id,
+        step="relevance_filter",
+        event="relevance_source_metrics",
+        extra={"metrics": metrics},
     )

@@ -12,11 +12,43 @@ from crawling_agent.extraction import ArticleLLMPayload
 
 DEFAULT_RELEVANCE_FILTER_MODEL = "gpt-4o-mini"
 DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD = 0.7
+DEFAULT_RELEVANCE_FILTER_MODE = "llm"
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 ALLOWED_RELEVANCE_TOPICS = frozenset({"speech_ai", "conversational_ai"})
 ALLOWED_TOPIC_SCOPES = frozenset({"speech_ai", "conversational_ai", "both", "out_of_scope"})
 ALLOWED_RELEVANCE_LEVELS = frozenset({"primary_relevant", "secondary_relevant", "out_of_scope"})
+ALLOWED_RELEVANCE_DECISIONS = frozenset({"accept", "reject"})
+ALLOWED_RELEVANCE_FILTER_MODES = frozenset({"llm", "keyword"})
 TRANSIENT_OPENAI_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+SPEECH_KEYWORDS = (
+    "speech ai",
+    "speech recognition",
+    "speech-to-text",
+    "speech to text",
+    "asr",
+    "transcription",
+    "transcribe",
+    "text-to-speech",
+    "text to speech",
+    "tts",
+    "speech synthesis",
+    "voice ai",
+    "audio ai",
+    "audio model",
+    "realtime audio",
+)
+VOICE_CONVERSATION_KEYWORDS = (
+    "voice agent",
+    "voice agents",
+    "voice interface",
+    "voice assistant",
+    "voice assistants",
+    "voice conversation",
+    "spoken dialogue",
+    "phone conversation",
+    "phone calls",
+    "customer calls",
+)
 
 
 class RelevanceFilterConfigurationError(RuntimeError):
@@ -37,6 +69,7 @@ class RelevanceFilterConfig:
     openai_api_key: str | None
     model: str = DEFAULT_RELEVANCE_FILTER_MODEL
     confidence_threshold: float = DEFAULT_RELEVANCE_FILTER_CONFIDENCE_THRESHOLD
+    mode: str = DEFAULT_RELEVANCE_FILTER_MODE
 
 
 @dataclass(frozen=True)
@@ -116,6 +149,8 @@ class OpenAIRelevanceClient:
 
 class RelevanceFilterAgent:
     def __init__(self, *, config: RelevanceFilterConfig, client: RelevanceClient | None = None) -> None:
+        if config.mode not in ALLOWED_RELEVANCE_FILTER_MODES:
+            raise RelevanceFilterConfigurationError("RELEVANCE_FILTER_MODE must be llm or keyword")
         if not config.openai_api_key:
             raise RelevanceFilterConfigurationError("OPENAI_API_KEY is required for relevance filter")
         self.config = config
@@ -128,6 +163,34 @@ class RelevanceFilterAgent:
             payload=payload.to_dict(),
         )
         return _build_relevance_decision(payload.article_id, data)
+
+
+class KeywordRelevanceFilterAgent:
+    def classify(self, payload: ArticleLLMPayload) -> ArticleRelevanceDecision:
+        text = " ".join([payload.title, payload.summary or "", payload.full_text]).lower()
+        speech_matches = _matched_keywords(text, SPEECH_KEYWORDS)
+        conversation_matches = _matched_keywords(text, VOICE_CONVERSATION_KEYWORDS)
+        evidence = _keyword_evidence(payload, speech_matches + conversation_matches)
+        is_relevant = bool(evidence)
+        topic_scope = _keyword_topic_scope(speech_matches, conversation_matches)
+        topic = _topic_from_scope(topic_scope)
+        reject_reason = None if is_relevant else "generic_ai_without_voice_scope"
+        confidence = min(0.92, 0.74 + len(evidence) * 0.04) if is_relevant else 0.2
+        return ArticleRelevanceDecision(
+            article_id=payload.article_id,
+            is_relevant=is_relevant,
+            topic=topic,
+            confidence=confidence,
+            reason=(
+                "Keyword fallback matched voice/speech scope."
+                if is_relevant
+                else "Keyword fallback found no voice/speech scope."
+            ),
+            reject_reason=reject_reason,
+            topic_scope=topic_scope,
+            relevance_level="primary_relevant" if is_relevant else "out_of_scope",
+            matched_evidence=evidence,
+        )
 
 
 def build_relevance_prompt() -> str:
@@ -143,11 +206,11 @@ def build_relevance_prompt() -> str:
         "agent frameworks, LLM platforms, hardware, policy, funding, or unrelated technology stories "
         "unless the article directly connects them to Speech AI or voice-focused Conversational AI. Use secondary_relevant "
         "when the article only briefly mentions the topic; secondary items must not enter "
-        "ranking. Return strict JSON with keys: is_relevant boolean, topic string|null using speech_ai or "
-        "conversational_ai, confidence number from 0 to 1, reason string, "
-        "reject_reason string|null, topic_scope string using speech_ai, conversational_ai, both, "
-        "or out_of_scope, relevance_level string using primary_relevant, secondary_relevant, "
-        "or out_of_scope, and matched_evidence array of exact short snippets from the article. "
+        "ranking. Return strict JSON with exactly these keys: decision string using accept or reject, "
+        "reason string, matched_evidence array of exact short snippets from the article, "
+        "confidence number from 0 to 1, topic_scope string using speech_ai, conversational_ai, both, "
+        "or out_of_scope, and reject_reason string|null. You may also include relevance_level using "
+        "primary_relevant, secondary_relevant, or out_of_scope. "
         "A primary_relevant article must include at least one matched_evidence snippet."
     )
 
@@ -171,8 +234,14 @@ def _is_retryable_openai_error(exc: httpx.HTTPStatusError | httpx.TimeoutExcepti
 
 
 def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleRelevanceDecision:
-    is_relevant = _parse_bool(data.get("is_relevant"), field_name="is_relevant")
-    topic = _optional_clean_text(data.get("topic"))
+    decision = _clean_text(data.get("decision"))
+    if decision not in ALLOWED_RELEVANCE_DECISIONS:
+        raise RelevanceFilterResponseError("decision must be accept or reject")
+    is_relevant = decision == "accept"
+    topic_scope = _clean_text(data.get("topic_scope"))
+    if topic_scope not in ALLOWED_TOPIC_SCOPES:
+        raise RelevanceFilterResponseError("topic_scope must be speech_ai, conversational_ai, both, or out_of_scope")
+    topic = _optional_clean_text(data.get("topic")) or _topic_from_scope(topic_scope)
     if topic is not None and topic not in ALLOWED_RELEVANCE_TOPICS:
         raise RelevanceFilterResponseError("topic must be speech_ai, conversational_ai, or null")
     if is_relevant and topic is None:
@@ -182,9 +251,6 @@ def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleR
     reason = _clean_text(data.get("reason"))
     if not reason:
         raise RelevanceFilterResponseError("reason is required")
-    topic_scope = _clean_text(data.get("topic_scope")) or ("out_of_scope" if not is_relevant else topic or "")
-    if topic_scope not in ALLOWED_TOPIC_SCOPES:
-        raise RelevanceFilterResponseError("topic_scope must be speech_ai, conversational_ai, both, or out_of_scope")
     relevance_level = _clean_text(data.get("relevance_level")) or ("primary_relevant" if is_relevant else "out_of_scope")
     if relevance_level not in ALLOWED_RELEVANCE_LEVELS:
         raise RelevanceFilterResponseError("relevance_level must be primary_relevant, secondary_relevant, or out_of_scope")
@@ -193,6 +259,9 @@ def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleR
     matched_evidence = _parse_matched_evidence(data.get("matched_evidence"))
     if is_relevant and relevance_level == "primary_relevant" and not matched_evidence:
         raise RelevanceFilterResponseError("matched_evidence is required for primary relevant articles")
+    reject_reason = _optional_clean_text(data.get("reject_reason"))
+    if not is_relevant and not reject_reason:
+        raise RelevanceFilterResponseError("reject_reason is required when decision is reject")
 
     return ArticleRelevanceDecision(
         article_id=article_id,
@@ -200,7 +269,7 @@ def _build_relevance_decision(article_id: int, data: dict[str, Any]) -> ArticleR
         topic=topic,
         confidence=confidence,
         reason=reason,
-        reject_reason=_optional_clean_text(data.get("reject_reason")),
+        reject_reason=reject_reason,
         topic_scope=topic_scope,
         relevance_level=relevance_level,
         matched_evidence=matched_evidence,
@@ -238,3 +307,43 @@ def _optional_clean_text(value: Any) -> str | None:
 
 def _clean_text(value: Any) -> str:
     return str(value or "").strip()
+
+
+def _topic_from_scope(topic_scope: str) -> str | None:
+    if topic_scope == "speech_ai":
+        return "speech_ai"
+    if topic_scope == "conversational_ai":
+        return "conversational_ai"
+    if topic_scope == "both":
+        return "speech_ai"
+    return None
+
+
+def _keyword_topic_scope(speech_matches: list[str], conversation_matches: list[str]) -> str:
+    if speech_matches and conversation_matches:
+        return "both"
+    if speech_matches:
+        return "speech_ai"
+    if conversation_matches:
+        return "conversational_ai"
+    return "out_of_scope"
+
+
+def _matched_keywords(text: str, keywords: tuple[str, ...]) -> list[str]:
+    return [keyword for keyword in keywords if keyword in text]
+
+
+def _keyword_evidence(payload: ArticleLLMPayload, keywords: list[str]) -> list[str]:
+    if not keywords:
+        return []
+    source_text = " ".join([payload.title, payload.summary or "", payload.full_text])
+    sentences = [part.strip() for part in source_text.replace("\n", " ").split(".") if part.strip()]
+    evidence: list[str] = []
+    for keyword in keywords:
+        for sentence in sentences:
+            if keyword in sentence.lower() and sentence not in evidence:
+                evidence.append(sentence[:240])
+                break
+        if len(evidence) >= 3:
+            break
+    return evidence
