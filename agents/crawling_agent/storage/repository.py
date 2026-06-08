@@ -365,10 +365,99 @@ class Repository:
             ).fetchall()
         return [_row_to_dict(row) for row in rows]
 
+    def insert_llm_run(
+        self,
+        *,
+        run_id: str,
+        agent: str,
+        item_id: str,
+        model: str,
+        artifact_path: str,
+        validation_ok: bool,
+        validation_errors: list[str],
+        latency_ms: int | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        total_tokens: int | None = None,
+        cost_estimate_usd: float | None = None,
+        created_at: datetime | None = None,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO llm_runs (
+              run_id, agent, item_id, model, artifact_path, validation_ok,
+              validation_errors_json, latency_ms, input_tokens, output_tokens,
+              total_tokens, cost_estimate_usd, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(artifact_path) DO UPDATE SET
+              run_id=excluded.run_id,
+              agent=excluded.agent,
+              item_id=excluded.item_id,
+              model=excluded.model,
+              validation_ok=excluded.validation_ok,
+              validation_errors_json=excluded.validation_errors_json,
+              latency_ms=excluded.latency_ms,
+              input_tokens=excluded.input_tokens,
+              output_tokens=excluded.output_tokens,
+              total_tokens=excluded.total_tokens,
+              cost_estimate_usd=excluded.cost_estimate_usd,
+              created_at=excluded.created_at
+            """,
+            (
+                run_id,
+                agent,
+                item_id,
+                model,
+                artifact_path,
+                int(validation_ok),
+                json.dumps(validation_errors),
+                latency_ms,
+                input_tokens,
+                output_tokens,
+                total_tokens,
+                cost_estimate_usd,
+                _dt(created_at or utc_now()),
+            ),
+        )
+        self.connection.commit()
+        return int(cursor.lastrowid)
+
+    def get_latest_llm_run(self) -> dict[str, Any] | None:
+        row = self.connection.execute(
+            """
+            SELECT * FROM llm_runs
+            ORDER BY created_at DESC, id DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        return _row_to_dict(row) if row else None
+
+    def delete_llm_runs_older_than(self, cutoff: datetime) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT * FROM llm_runs WHERE created_at < ? ORDER BY created_at",
+            (_dt(cutoff),),
+        ).fetchall()
+        removed = [_row_to_dict(row) for row in rows]
+        self.connection.execute("DELETE FROM llm_runs WHERE created_at < ?", (_dt(cutoff),))
+        self.connection.commit()
+        return removed
+
+    def delete_app_logs_older_than(self, cutoff: datetime, *, event: str | None = None) -> int:
+        if event:
+            cursor = self.connection.execute(
+                "DELETE FROM app_logs WHERE timestamp < ? AND event = ?",
+                (_dt(cutoff), event),
+            )
+        else:
+            cursor = self.connection.execute("DELETE FROM app_logs WHERE timestamp < ?", (_dt(cutoff),))
+        self.connection.commit()
+        return int(cursor.rowcount)
+
 
 def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     result = dict(row)
-    for key in ("tags_json", "raw_metadata_json", "metadata_json", "extra_json"):
+    for key in ("tags_json", "raw_metadata_json", "metadata_json", "extra_json", "validation_errors_json"):
         if key in result and result[key]:
             result[key.removesuffix("_json")] = json.loads(result[key])
     return result

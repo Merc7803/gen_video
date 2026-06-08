@@ -20,7 +20,9 @@
     "mvp:align-scene-plan-timing": "node scripts/align-scene-plan-to-srt.mjs",
     "mvp:generate-voice-text": "venv\\Scripts\\python.exe -m pipelines.voice.script_draft_text",
     "mvp:generate-voice": "venv\\Scripts\\python.exe -m pipelines.voice.edge_tts --text-file data/voice-renders/latest.txt --output data/voice-renders/latest.mp3 --srt-output data/voice-renders/latest.srt",
-    "ingestion:backfill": "venv\\Scripts\\python.exe -m crawling_agent.worker --once --backfill"
+    "ingestion:backfill": "venv\\Scripts\\python.exe -m crawling_agent.worker --once --backfill",
+    "llm:latest": "node scripts/show-latest-llm-run.mjs",
+    "storage:retention": "node scripts/apply-retention-policy.mjs"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.0",

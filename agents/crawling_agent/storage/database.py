@@ -111,6 +111,27 @@ CREATE INDEX IF NOT EXISTS idx_raw_payloads_run_id ON raw_payloads(run_id);
 CREATE INDEX IF NOT EXISTS idx_raw_payloads_source_id ON raw_payloads(source_id);
 CREATE INDEX IF NOT EXISTS idx_raw_payloads_sha256 ON raw_payloads(sha256);
 
+CREATE TABLE IF NOT EXISTS llm_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  artifact_path TEXT NOT NULL,
+  validation_ok INTEGER NOT NULL,
+  validation_errors_json TEXT NOT NULL DEFAULT '[]',
+  latency_ms INTEGER,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  total_tokens INTEGER,
+  cost_estimate_usd REAL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_runs_created_at ON llm_runs(created_at);
+CREATE INDEX IF NOT EXISTS idx_llm_runs_run_agent ON llm_runs(run_id, agent);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_runs_artifact_path ON llm_runs(artifact_path);
+
 CREATE TABLE IF NOT EXISTS app_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   timestamp TEXT NOT NULL,

@@ -12,7 +12,7 @@ from crawling_agent.extraction.article import ExtractedArticle
 from crawling_agent.extraction.llm_payload import ArticleLLMPayload
 from crawling_agent.ingestion.fetch import WebFetchResponse
 from crawling_agent.relevance import ArticleRelevanceDecision
-from crawling_agent.storage import Repository, connect, initialize_database
+from crawling_agent.storage import LLMRunRecord, Repository, connect, initialize_database
 from crawling_agent.worker.runner import CrawlRunner
 
 
@@ -71,6 +71,46 @@ class FailingOnceRelevanceFilterAgent:
             matched_evidence=["Speech AI systems are improving response latency."] if is_relevant else [],
             reason="Matches Speech AI scope." if is_relevant else "Out of scope.",
             reject_reason=None if is_relevant else "out_of_scope",
+        )
+
+
+class AuditAwareRelevanceFilterAgent:
+    def __init__(self) -> None:
+        self.audit_contexts: list[dict[str, object]] = []
+
+    def classify(
+        self,
+        payload: ArticleLLMPayload,
+        *,
+        run_id: str | None = None,
+        item_id: str | None = None,
+        audit_store: object | None = None,
+    ) -> ArticleRelevanceDecision:
+        self.audit_contexts.append({"run_id": run_id, "item_id": item_id, "audit_store": audit_store})
+        if audit_store is not None and run_id is not None:
+            audit_store.record(
+                LLMRunRecord(
+                    run_id=run_id,
+                    agent="relevance_filter",
+                    item_id=item_id or "article",
+                    model="gpt-test",
+                    prompt_input=payload.to_dict(),
+                    raw_response={"decision": "accept"},
+                    normalized_output={"decision": "accept"},
+                    validation={"ok": True, "errors": []},
+                    latency_ms=12,
+                )
+            )
+        return ArticleRelevanceDecision(
+            article_id=payload.article_id,
+            is_relevant=True,
+            topic="speech_ai",
+            topic_scope="speech_ai",
+            relevance_level="primary_relevant",
+            confidence=0.92,
+            matched_evidence=["Speech AI systems are improving response latency."],
+            reason="Matches Speech AI scope.",
+            reject_reason=None,
         )
 
 
@@ -434,6 +474,55 @@ class WorkerRelevanceGateTests(unittest.TestCase):
         self.assertIn("speech recognition latency", relevance_agent.payloads[0].full_text)
         self.assertIn("speech recognition latency", articles[0]["content_text"])
         self.assertEqual("en", articles[0]["language"])
+
+    def test_store_candidates_passes_llm_audit_context_when_agent_supports_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test.sqlite3"
+            initialize_database(db_path)
+            settings = Settings(database_path=db_path, **{"openai_api_key": TEST_OPENAI_KEY})
+            article = candidate(
+                "Speech AI latency update",
+                "https://example.com/speech",
+                "Speech AI systems are improving response latency.",
+            )
+            fetcher = FakeArticleFetcher({"https://example.com/speech": b"<html>speech</html>"})
+            extractor = FakeArticleExtractor(
+                {
+                    "https://example.com/speech": ExtractedArticle(
+                        text="Speech AI systems are improving response latency.",
+                        summary="Speech AI systems are improving response latency.",
+                        language="en",
+                        metadata={},
+                    )
+                }
+            )
+            relevance_agent = AuditAwareRelevanceFilterAgent()
+            runner = CrawlRunner(
+                settings,
+                relevance_filter_agent=relevance_agent,
+                article_fetcher=fetcher,
+                article_extractor=extractor,
+            )
+            source = Source(id="src", name="Source", type="rss", url="https://example.com/feed")
+
+            with connect(db_path) as connection:
+                repo = Repository(connection)
+                repo.upsert_sources([source])
+                repo.create_run("run1", 1)
+
+                runner._store_candidates(repo, "run1", source, [article])
+                latest_llm_run = repo.get_latest_llm_run()
+
+        self.assertEqual(1, len(relevance_agent.audit_contexts))
+        self.assertEqual("run1", relevance_agent.audit_contexts[0]["run_id"])
+        self.assertEqual(article.content_hash, relevance_agent.audit_contexts[0]["item_id"])
+        self.assertIsNotNone(relevance_agent.audit_contexts[0]["audit_store"])
+        self.assertIsNotNone(latest_llm_run)
+        assert latest_llm_run is not None
+        self.assertEqual("run1", latest_llm_run["run_id"])
+        self.assertEqual("relevance_filter", latest_llm_run["agent"])
+        self.assertEqual(article.content_hash, latest_llm_run["item_id"])
+        self.assertTrue(latest_llm_run["validation_ok"])
 
     def test_store_candidates_falls_back_to_rss_summary_when_extracted_body_is_too_short(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

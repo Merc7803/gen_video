@@ -864,10 +864,10 @@ Ingestion -> Extraction -> Relevance Filter -> Database/Storage -> Ranking -> Sc
 - [x] Lưu rejected candidates vào bảng/log riêng để debug nhưng không đưa vào ranking
 - [x] Gắn metadata `relevance_decision_id` hoặc `relevance_decision` vào article đã pass
 - [x] Lưu raw HTML/feed payload vào local object-store-compatible path
-- [ ] Lưu raw LLM response cho từng agent vào `data/llm-runs/<run_id>/<agent>/<item_id>.json`
-- [ ] Lưu prompt input rút gọn, model, latency, token/cost ước tính và validation result cho mỗi lần gọi LLM
-- [ ] Thêm retention policy cho raw payload, rejected candidates và LLM debug artifacts
-- [ ] Thêm command xem nhanh LLM run gần nhất để debug output kỳ lạ
+- [x] Lưu raw LLM response cho từng agent vào `data/llm-runs/<run_id>/<agent>/<item_id>.json`
+- [x] Lưu prompt input rút gọn, model, latency, token/cost ước tính và validation result cho mỗi lần gọi LLM
+- [x] Thêm retention policy cho raw payload, rejected candidates và LLM debug artifacts
+- [x] Thêm command xem nhanh LLM run gần nhất để debug output kỳ lạ
 
 ### 5. Ranking Agent
 

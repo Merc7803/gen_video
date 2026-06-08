@@ -9,6 +9,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from crawling_agent.storage import Repository, connect, initialize_database
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "schemas" / "v1" / "scene-plan.schema.json"
@@ -241,6 +243,177 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         self.assertEqual(["claim_2"], payload["scenes"][2]["claims_ref"])
         self.assertEqual("Nguồn: example-source", payload["scenes"][1]["source_card"]["label"])
         self.assertEqual("Nguồn: example-source-2", payload["scenes"][2]["source_card"]["label"])
+
+    def test_v2_llm_scene_planner_records_llm_run_artifact(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "visual_type": "hook_card",
+                    "on_screen_text": ["Bản tin AI giọng nói"],
+                    "subtitle_text": "Ba tin Speech AI đáng chú ý.",
+                },
+                {
+                    "section_id": "section_1",
+                    "on_screen_text": ["Speech AI có bản cập nhật mới"],
+                    "subtitle_text": "Tin thứ 1: Speech AI có bản cập nhật mới.",
+                    "claims_ref": ["claim_1"],
+                },
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-1",
+                    "--llm-item-id",
+                    "script-1",
+                    "--model",
+                    "gpt-test",
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            artifact = json.loads(
+                (llm_run_root / "run-1" / "scene_planner" / "script-1.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual("scene_planner", artifact["agent"])
+        self.assertEqual("gpt-test", artifact["model"])
+        self.assertEqual(llm_response, artifact["raw_response"])
+        self.assertEqual("script_mvp_latest", artifact["prompt_input"]["script_draft"]["script_id"])
+        self.assertEqual({"ok": True, "errors": []}, artifact["validation"])
+
+    def test_v2_llm_scene_planner_records_database_manifest_when_database_is_provided(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "section_1",
+                    "visual_type": "article_source_card",
+                    "headline": "Speech AI",
+                    "subtitle": "Tin thứ 1: Speech AI có bản cập nhật mới.",
+                }
+            ]
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "test.sqlite3"
+            initialize_database(db_path)
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-db",
+                    "--llm-item-id",
+                    "script-1",
+                    "--database",
+                    str(db_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            with connect(db_path) as connection:
+                latest = Repository(connection).get_latest_llm_run()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIsNotNone(latest)
+        assert latest is not None
+        self.assertEqual("run-db", latest["run_id"])
+        self.assertEqual("scene_planner", latest["agent"])
+        self.assertEqual("script-1", latest["item_id"])
+        self.assertTrue(latest["validation_ok"])
+
+    def test_v2_llm_scene_planner_records_failure_artifact_when_validation_fails(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        llm_response = {"scenes": []}
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            invalid_script_draft = script_draft_fixture()
+            invalid_script_draft["sections"] = []
+            script_path.write_text(json.dumps(invalid_script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-fail",
+                    "--llm-item-id",
+                    "script-1",
+                    "--model",
+                    "gpt-test",
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            artifact = json.loads(
+                (llm_run_root / "run-fail" / "scene_planner" / "script-1.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("ScriptDraft has no sections", result.stderr)
+        self.assertEqual(llm_response, artifact["raw_response"])
+        self.assertIsNone(artifact["normalized_output"])
+        self.assertFalse(artifact["validation"]["ok"])
+        self.assertIn("ScriptDraft has no sections", "; ".join(artifact["validation"]["errors"]))
 
     def test_v2_llm_scene_planner_rejects_unknown_claims(self) -> None:
         generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"

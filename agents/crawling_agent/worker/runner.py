@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+import inspect
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -21,7 +22,7 @@ from crawling_agent.relevance import (
     RelevanceFilterAgent,
     RelevanceFilterConfig,
 )
-from crawling_agent.storage import LocalObjectStore, Repository, connect, initialize_database
+from crawling_agent.storage import LLMRunStore, LocalObjectStore, Repository, connect, initialize_database
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class CrawlRunner:
         )
         self.article_extractor = article_extractor
         self.object_store = LocalObjectStore(settings.raw_payload_store_path)
+        self.llm_run_store = LLMRunStore()
         relevance_config_values = {
             "openai_api_key": settings.openai_api_key,
             "model": settings.relevance_filter_model,
@@ -263,7 +265,7 @@ class CrawlRunner:
                     continue
                 try:
                     sent_to_llm += 1
-                    decision = self.relevance_filter_agent.classify(_candidate_relevance_payload(candidate))
+                    decision = self._classify_relevance(repository, run_id, candidate)
                 except Exception as exc:
                     rejected += 1
                     decision = _llm_rejection(candidate, exc)
@@ -372,6 +374,42 @@ class CrawlRunner:
             raw_metadata=output.raw_metadata,
         )
 
+    def _classify_relevance(
+        self,
+        repository: Repository,
+        run_id: str,
+        candidate: ArticleCandidate,
+    ) -> ArticleRelevanceDecision:
+        payload = _candidate_relevance_payload(candidate)
+        classify = self.relevance_filter_agent.classify
+        parameters = inspect.signature(classify).parameters
+        if {"run_id", "item_id", "audit_store"}.issubset(parameters):
+            audit_store = LLMRunStore(
+                self.llm_run_store.root_path,
+                manifest_writer=lambda artifact_path, record: repository.insert_llm_run(
+                    run_id=record.run_id,
+                    agent=record.agent,
+                    item_id=record.item_id,
+                    model=record.model,
+                    artifact_path=str(artifact_path),
+                    validation_ok=record.validation.get("ok") is True,
+                    validation_errors=list(record.validation.get("errors") or []),
+                    latency_ms=record.latency_ms,
+                    input_tokens=_int_or_none(record.usage.get("input_tokens")),
+                    output_tokens=_int_or_none(record.usage.get("output_tokens")),
+                    total_tokens=_int_or_none(record.usage.get("total_tokens")),
+                    cost_estimate_usd=record.cost_estimate_usd,
+                    created_at=record.created_at,
+                ),
+            )
+            return classify(
+                payload,
+                run_id=run_id,
+                item_id=candidate.content_hash,
+                audit_store=audit_store,
+            )
+        return classify(payload)
+
 
 @contextmanager
 def _timer() -> Iterator[Callable[[], int]]:
@@ -396,6 +434,10 @@ def _candidate_relevance_payload(candidate: ArticleCandidate) -> ArticleLLMPaylo
         metadata={"content_hash": candidate.content_hash},
         raw_payload_ref=_raw_payload_ref(candidate),
     )
+
+
+def _int_or_none(value: object) -> int | None:
+    return int(value) if isinstance(value, int | float) else None
 
 
 def _raw_payload_ref(candidate: ArticleCandidate) -> str | None:

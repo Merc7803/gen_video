@@ -8,6 +8,7 @@ from typing import Any, Protocol
 import httpx
 
 from crawling_agent.extraction import ArticleLLMPayload
+from crawling_agent.storage.llm_runs import LLMRunRecord, LLMRunStore
 
 
 DEFAULT_RELEVANCE_FILTER_MODEL = "gpt-4o-mini"
@@ -156,13 +157,60 @@ class RelevanceFilterAgent:
         self.config = config
         self.client = client or OpenAIRelevanceClient(api_key=config.openai_api_key)
 
-    def classify(self, payload: ArticleLLMPayload) -> ArticleRelevanceDecision:
-        data = self.client.classify(
-            model=self.config.model,
-            prompt=build_relevance_prompt(),
-            payload=payload.to_dict(),
-        )
-        return _build_relevance_decision(payload.article_id, data)
+    def classify(
+        self,
+        payload: ArticleLLMPayload,
+        *,
+        run_id: str | None = None,
+        item_id: str | None = None,
+        audit_store: LLMRunStore | None = None,
+    ) -> ArticleRelevanceDecision:
+        prompt = build_relevance_prompt()
+        prompt_input = payload.to_dict()
+        started = time.perf_counter()
+        data: dict[str, Any] | None = None
+        try:
+            data = self.client.classify(
+                model=self.config.model,
+                prompt=prompt,
+                payload=prompt_input,
+            )
+            decision = _build_relevance_decision(payload.article_id, data)
+        except Exception as exc:
+            if audit_store and run_id:
+                audit_store.record(
+                    LLMRunRecord(
+                        run_id=run_id,
+                        agent="relevance_filter",
+                        item_id=item_id or str(payload.article_id),
+                        model=self.config.model,
+                        prompt_input=prompt_input,
+                        raw_response=data or {},
+                        normalized_output=None,
+                        validation={
+                            "ok": False,
+                            "errors": [str(exc)],
+                            "error_type": type(exc).__name__,
+                        },
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                    )
+                )
+            raise
+        if audit_store and run_id:
+            audit_store.record(
+                LLMRunRecord(
+                    run_id=run_id,
+                    agent="relevance_filter",
+                    item_id=item_id or str(payload.article_id),
+                    model=self.config.model,
+                    prompt_input=prompt_input,
+                    raw_response=data,
+                    normalized_output={"decision": "accept" if decision.is_relevant else "reject", **decision.to_dict()},
+                    validation={"ok": True, "errors": []},
+                    latency_ms=int((time.perf_counter() - started) * 1000),
+                )
+            )
+        return decision
 
 
 class KeywordRelevanceFilterAgent:

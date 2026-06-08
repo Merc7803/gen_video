@@ -1,5 +1,6 @@
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
+import {recordLlmRunManifest, writeLlmRunArtifact} from "./lib/llm-run-store.mjs";
 
 const DEFAULT_INPUT_PATH = "data/script-drafts/latest.json";
 const DEFAULT_OUTPUT_PATH = "data/scene-plans/latest.json";
@@ -9,6 +10,7 @@ const MIN_SCENE_DURATION_SEC = 3;
 const MAX_SCENE_DURATION_SEC = 5;
 const MAX_SCENES = 12;
 const MAX_SUBTITLE_TEXT_LENGTH = 120;
+const generatedRunId = (agent) => `${agent}-${new Date().toISOString().replace(/[^0-9A-Za-z]+/g, "-").replace(/-$/g, "")}`;
 const VIDEO_FORMAT = {
   aspect_ratio: "9:16",
   width: 1080,
@@ -22,6 +24,10 @@ const parseArgs = (argv) => {
     outputPath: DEFAULT_OUTPUT_PATH,
     responseFile: null,
     model: process.env.SCENE_PLANNER_MODEL || process.env.OPENAI_MODEL || DEFAULT_MODEL,
+    llmRunRoot: "data/llm-runs",
+    llmRunId: process.env.LLM_RUN_ID || null,
+    llmItemId: null,
+    database: null,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -38,6 +44,18 @@ const parseArgs = (argv) => {
       index += 1;
     } else if (arg === "--model") {
       options.model = argv[index + 1];
+      index += 1;
+    } else if (arg === "--llm-run-root") {
+      options.llmRunRoot = argv[index + 1];
+      index += 1;
+    } else if (arg === "--llm-run-id") {
+      options.llmRunId = argv[index + 1];
+      index += 1;
+    } else if (arg === "--llm-item-id") {
+      options.llmItemId = argv[index + 1];
+      index += 1;
+    } else if (arg === "--database") {
+      options.database = argv[index + 1];
       index += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -477,14 +495,73 @@ const callOpenAI = async ({model, scriptDraft}) => {
     throw new Error(`OpenAI Scene Planner request failed: ${response.status} ${await response.text()}`);
   }
 
-  return parseOpenAIResponseJson(await response.json());
+  const rawResponse = await response.json();
+  return {rawResponse, parsedResponse: parseOpenAIResponseJson(rawResponse)};
+};
+
+const validationErrorsFrom = (error) => {
+  const message = error instanceof Error ? error.message : String(error);
+  const lines = message
+    .split("\n")
+    .map((line) => line.replace(/^- /, "").trim())
+    .filter((line) => line && !line.endsWith("validation failed:"));
+  return lines.length > 0 ? lines : [message];
 };
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const scriptDraft = readJson(options.inputPath);
-  const llmValue = options.responseFile ? readJson(options.responseFile) : await callOpenAI({model: options.model, scriptDraft});
-  const scenePlan = buildScenePlan(scriptDraft, llmValue);
+  const startedAt = performance.now();
+  const llmResult = options.responseFile
+    ? {rawResponse: readJson(options.responseFile), parsedResponse: readJson(options.responseFile)}
+    : await callOpenAI({model: options.model, scriptDraft});
+  const llmValue = llmResult.parsedResponse;
+  const shouldRecordLlmRun = Boolean(options.llmRunId) || !options.responseFile;
+  const runId = options.llmRunId || generatedRunId("scene-planner");
+  let scenePlan;
+  try {
+    scenePlan = buildScenePlan(scriptDraft, llmValue);
+  } catch (error) {
+    if (shouldRecordLlmRun) {
+      const artifactPath = writeLlmRunArtifact({
+        root: options.llmRunRoot,
+        runId,
+        agent: "scene_planner",
+        itemId: options.llmItemId || scriptDraft.script_id || "scene-plan",
+        model: options.model,
+        promptInput: {script_draft: scriptDraft},
+        rawResponse: llmResult.rawResponse,
+        normalizedOutput: null,
+        validation: {
+          ok: false,
+          errors: validationErrorsFrom(error),
+          error_type: error instanceof Error ? error.name : "Error",
+        },
+        latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        usage: llmResult.rawResponse.usage || {},
+        costEstimateUsd: null,
+      });
+      recordLlmRunManifest({database: options.database, artifactPath});
+    }
+    throw error;
+  }
+  if (shouldRecordLlmRun) {
+    const artifactPath = writeLlmRunArtifact({
+      root: options.llmRunRoot,
+      runId,
+      agent: "scene_planner",
+      itemId: options.llmItemId || scenePlan.scene_plan_id,
+      model: options.model,
+      promptInput: {script_draft: scriptDraft},
+      rawResponse: llmResult.rawResponse,
+      normalizedOutput: scenePlan,
+      validation: {ok: true, errors: []},
+      latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      usage: llmResult.rawResponse.usage || {},
+      costEstimateUsd: null,
+    });
+    recordLlmRunManifest({database: options.database, artifactPath});
+  }
   const outputPath = path.resolve(options.outputPath);
 
   mkdirSync(path.dirname(outputPath), {recursive: true});

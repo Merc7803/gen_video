@@ -9,6 +9,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from crawling_agent.storage import Repository, connect, initialize_database
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "schemas" / "v1" / "script-draft.schema.json"
@@ -249,6 +251,296 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assert_valid_script_draft(payload)
         self.assertEqual("Bản tin đầu tiên nói về một mô hình voice AI cải thiện transcription realtime.", payload["sections"][0]["narration"])
         self.assertEqual(["story_42_claim_1"], payload["sections"][0]["claims_ref"])
+
+    def test_llm_script_writer_records_llm_run_artifact(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "summary": "A speech model update focuses on realtime transcription.",
+                                "content_text": "The article says the model improves realtime transcription for voice AI.",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "published_at": "2026-06-04T08:00:00+00:00",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription for voice AI.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_payload = {
+                "schema_version": "1",
+                "script_id": "script_mvp_v2_latest",
+                "language": "vi",
+                "target_duration_sec": 60,
+                "hook": "Một cập nhật về AI giọng nói.",
+                "sections": [
+                    {
+                        "section_id": "section_1",
+                        "story_id": "story_42",
+                        "headline": "Voice AI",
+                        "narration": "Bài viết nói về mô hình cải thiện transcription realtime.",
+                        "claims_ref": ["story_42_claim_1"],
+                        "citations": [
+                            {
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "title": "Voice AI model improves realtime transcription",
+                            }
+                        ],
+                    }
+                ],
+                "closing": "Đó là điểm chính hôm nay.",
+                "source_links": ["https://example.com/voice-ai"],
+            }
+            response_path.write_text(json.dumps(response_payload), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-1",
+                    "--llm-item-id",
+                    "story-42",
+                    "--model",
+                    "gpt-test",
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            artifact = json.loads(
+                (llm_run_root / "run-1" / "script_writer" / "story-42.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual("script_writer", artifact["agent"])
+        self.assertEqual("gpt-test", artifact["model"])
+        self.assertEqual(response_payload, artifact["raw_response"])
+        self.assertEqual("Voice AI model improves realtime transcription", artifact["prompt_input"]["stories"][0]["title"])
+        self.assertEqual({"ok": True, "errors": []}, artifact["validation"])
+
+    def test_llm_script_writer_records_database_manifest_when_database_is_provided(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "test.sqlite3"
+            initialize_database(db_path)
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "script_id": "script_mvp_v2_latest",
+                        "language": "vi",
+                        "target_duration_sec": 60,
+                        "hook": "Tin mới.",
+                        "sections": [
+                            {
+                                "section_id": "section_1",
+                                "story_id": "story_42",
+                                "headline": "Voice AI",
+                                "narration": "Bài viết nói về voice AI và transcription realtime.",
+                                "claims_ref": ["story_42_claim_1"],
+                                "citations": [
+                                    {
+                                        "url": "https://example.com/voice-ai",
+                                        "source_id": "voice-ai-news",
+                                        "title": "Voice AI model improves realtime transcription",
+                                    }
+                                ],
+                            }
+                        ],
+                        "closing": "Hết.",
+                        "source_links": ["https://example.com/voice-ai"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-db",
+                    "--llm-item-id",
+                    "story-42",
+                    "--database",
+                    str(db_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            with connect(db_path) as connection:
+                latest = Repository(connection).get_latest_llm_run()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIsNotNone(latest)
+        assert latest is not None
+        self.assertEqual("run-db", latest["run_id"])
+        self.assertEqual("script_writer", latest["agent"])
+        self.assertEqual("story-42", latest["item_id"])
+        self.assertTrue(latest["validation_ok"])
+
+    def test_llm_script_writer_records_failure_artifact_when_validation_fails(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ranked_path = Path(temp_dir) / "ranked.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "script-draft.json"
+            llm_run_root = Path(temp_dir) / "llm-runs"
+            ranked_path.write_text(
+                json.dumps(
+                    {
+                        "stories": [
+                            {
+                                "article_id": 42,
+                                "title": "Voice AI model improves realtime transcription",
+                                "url": "https://example.com/voice-ai",
+                                "source_id": "voice-ai-news",
+                                "claims": [
+                                    {
+                                        "claim_id": "claim_1",
+                                        "text": "The model improves realtime transcription.",
+                                        "citations": [
+                                            {
+                                                "url": "https://example.com/voice-ai",
+                                                "source_id": "voice-ai-news",
+                                                "title": "Voice AI model improves realtime transcription",
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            response_payload = {
+                "schema_version": "1",
+                "script_id": "script_mvp_v2_latest",
+                "language": "vi",
+                "target_duration_sec": 60,
+                "hook": "Tin mới.",
+                "sections": [],
+                "closing": "Hết.",
+                "source_links": ["https://example.com/voice-ai"],
+            }
+            response_path.write_text(json.dumps(response_payload), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                    "--llm-run-root",
+                    str(llm_run_root),
+                    "--llm-run-id",
+                    "run-fail",
+                    "--llm-item-id",
+                    "story-42",
+                    "--model",
+                    "gpt-test",
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            artifact = json.loads(
+                (llm_run_root / "run-fail" / "script_writer" / "story-42.json").read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("ScriptDraft validation failed", result.stderr)
+        self.assertEqual(response_payload, artifact["raw_response"])
+        self.assertIsNone(artifact["normalized_output"])
+        self.assertFalse(artifact["validation"]["ok"])
+        self.assertIn("at least one section", "; ".join(artifact["validation"]["errors"]))
 
     def test_llm_script_writer_rejects_script_with_citation_not_in_ranked_story_input(self) -> None:
         generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"

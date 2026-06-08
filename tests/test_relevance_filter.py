@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from crawling_agent.relevance import (
     build_relevance_prompt,
 )
 from crawling_agent.storage import Repository, connect, initialize_database
+from crawling_agent.storage.llm_runs import LLMRunStore
 
 
 TEST_OPENAI_KEY = "test-" + "key"
@@ -156,6 +158,40 @@ class RelevanceFilterTests(unittest.TestCase):
         self.assertTrue(decision.passes_threshold(0.7))
         self.assertEqual("gpt-test", client.requests[0]["model"])
 
+    def test_classification_records_llm_audit_artifact_when_context_is_provided(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeRelevanceClient(
+                {
+                    "decision": "accept",
+                    "topic_scope": "speech_ai",
+                    "confidence": 0.91,
+                    "matched_evidence": ["The article discusses speech model latency."],
+                    "reason": "Article discusses speech model latency.",
+                    "reject_reason": None,
+                }
+            )
+            audit_store = LLMRunStore(Path(tmp) / "llm-runs")
+            agent = RelevanceFilterAgent(
+                config=RelevanceFilterConfig(TEST_OPENAI_KEY, model="gpt-test", confidence_threshold=0.7),
+                client=client,
+            )
+
+            agent.classify(
+                payload(),
+                run_id="run-1",
+                item_id="article-7",
+                audit_store=audit_store,
+            )
+
+            artifact_path = Path(tmp) / "llm-runs" / "run-1" / "relevance_filter" / "article-7.json"
+            artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+
+        self.assertEqual("gpt-test", artifact["model"])
+        self.assertEqual(client.response, artifact["raw_response"])
+        self.assertEqual(7, artifact["prompt_input"]["article_id"])
+        self.assertEqual("accept", artifact["normalized_output"]["decision"])
+        self.assertEqual({"ok": True, "errors": []}, artifact["validation"])
+
     def test_classifies_secondary_relevant_story_without_passing_primary_gate(self) -> None:
         client = FakeRelevanceClient(
             {
@@ -197,6 +233,41 @@ class RelevanceFilterTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RelevanceFilterResponseError, "matched_evidence"):
             agent.classify(payload())
+
+    def test_classification_records_failure_artifact_when_response_validation_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeRelevanceClient(
+                {
+                    "decision": "accept",
+                    "topic_scope": "speech_ai",
+                    "confidence": 0.91,
+                    "matched_evidence": [],
+                    "reason": "Claims Speech AI relevance without evidence.",
+                    "reject_reason": None,
+                }
+            )
+            audit_store = LLMRunStore(Path(tmp) / "llm-runs")
+            agent = RelevanceFilterAgent(
+                config=RelevanceFilterConfig(TEST_OPENAI_KEY, model="gpt-test", confidence_threshold=0.7),
+                client=client,
+            )
+
+            with self.assertRaisesRegex(RelevanceFilterResponseError, "matched_evidence"):
+                agent.classify(
+                    payload(),
+                    run_id="run-1",
+                    item_id="article-7",
+                    audit_store=audit_store,
+                )
+
+            artifact_path = Path(tmp) / "llm-runs" / "run-1" / "relevance_filter" / "article-7.json"
+            artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(client.response, artifact["raw_response"])
+        self.assertIsNone(artifact["normalized_output"])
+        self.assertFalse(artifact["validation"]["ok"])
+        self.assertIn("matched_evidence", artifact["validation"]["errors"][0])
+        self.assertEqual("RelevanceFilterResponseError", artifact["validation"]["error_type"])
 
     def test_rejects_response_missing_fixed_decision_field(self) -> None:
         client = FakeRelevanceClient(
