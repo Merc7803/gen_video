@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -14,6 +15,156 @@ from crawling_agent.storage import Repository, connect, initialize_database
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "schemas" / "v1" / "script-draft.schema.json"
+MVP_V4_SECTION_TYPES = [
+    "hook",
+    "context",
+    "deep_explanation",
+    "new_point",
+    "real_world_impact",
+    "closing",
+]
+
+
+def stable_hash(value: Any) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return f"sha256:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}"
+
+
+def story_brief_fact(fact_id: str, text: str, evidence_type: str = "source_fact") -> dict[str, Any]:
+    return {
+        "fact_id": fact_id,
+        "text": text,
+        "evidence_type": evidence_type,
+        "citations": ["citation_1"],
+        "confidence": 0.95,
+    }
+
+
+def mvp_v4_ranked_story_payload() -> dict[str, Any]:
+    return {
+        "stories": [
+            {
+                "article_id": 42,
+                "rank": 1,
+                "title": "Aura-2 improves voice agent latency",
+                "summary": "Aura-2 targets faster spoken conversations.",
+                "content_text": (
+                    "Deepgram introduced Aura-2 for realtime voice agents. "
+                    "The article says Aura-2 reduces endpointing latency to 300 milliseconds. "
+                    "It supports conversational applications that need faster turn taking."
+                ),
+                "url": "https://example.com/aura-2",
+                "source_id": "voice-ai-news",
+                "published_at": "2026-06-09T08:00:00+00:00",
+                "matched_evidence": ["Aura-2 reduces endpointing latency to 300 milliseconds."],
+                "claims": [
+                    {
+                        "claim_id": "claim_1",
+                        "text": "Aura-2 reduces endpointing latency to 300 milliseconds.",
+                        "citations": [
+                            {
+                                "url": "https://example.com/aura-2",
+                                "source_id": "voice-ai-news",
+                                "title": "Aura-2 improves voice agent latency",
+                                "published_at": "2026-06-09T08:00:00+00:00",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def mvp_v4_story_brief_payload() -> dict[str, Any]:
+    return {
+        "schema_version": "1",
+        "story_brief_id": "story_42_brief",
+        "article_id": 42,
+        "title": "Aura-2 improves voice agent latency",
+        "source_id": "voice-ai-news",
+        "source_url": "https://example.com/aura-2",
+        "published_at": "2026-06-09T08:00:00+00:00",
+        "main_event": story_brief_fact("fact_1", "Deepgram introduced Aura-2 for realtime voice agents."),
+        "context": [
+            story_brief_fact(
+                "fact_2",
+                "Faster turn taking matters for spoken conversational applications.",
+                "supported_interpretation",
+            )
+        ],
+        "what_is_new": [
+            story_brief_fact("fact_3", "Aura-2 reduces endpointing latency to 300 milliseconds.")
+        ],
+        "important_details": [
+            story_brief_fact("fact_4", "Aura-2 is intended for realtime voice agents.")
+        ],
+        "numbers": [
+            story_brief_fact("fact_5", "The stated endpointing latency is 300 milliseconds.")
+        ],
+        "entities": [story_brief_fact("fact_6", "Deepgram introduced Aura-2.")],
+        "impacts": [
+            story_brief_fact(
+                "fact_7",
+                "The lower latency can support faster spoken turn taking.",
+                "supported_interpretation",
+            )
+        ],
+        "risks": [],
+        "evidence_gaps": [
+            {
+                "text": "The article does not provide an independent latency benchmark.",
+                "reason": "missing_direct_evidence",
+                "related_chunk_ids": ["chunk_1"],
+            }
+        ],
+        "citations": [
+            {
+                "citation_id": "citation_1",
+                "url": "https://example.com/aura-2",
+                "content_chunk_id": "chunk_1",
+                "evidence_text": "Aura-2 reduces endpointing latency to 300 milliseconds.",
+            }
+        ],
+        "validation": {"status": "valid", "retry_count": 0},
+    }
+
+
+def mvp_v4_grounding_report_payload(story_brief: dict[str, Any], ranked_stories: dict[str, Any]) -> dict[str, Any]:
+    fact_ids = [
+        "fact_1",
+        "fact_2",
+        "fact_3",
+        "fact_4",
+        "fact_5",
+        "fact_6",
+        "fact_7",
+    ]
+    return {
+        "schema_version": 1,
+        "grounding_report_id": "grounding-story_42_brief",
+        "story_brief_id": story_brief["story_brief_id"],
+        "story_brief_hash": stable_hash(story_brief),
+        "source_article_hash": stable_hash(ranked_stories["stories"][0]),
+        "status": "valid",
+        "attempt": 0,
+        "batch_size": len(fact_ids),
+        "results": [
+            {
+                "fact_id": fact_id,
+                "citation_id": "citation_1",
+                "decision": "supported",
+                "confidence": 0.95,
+                "reason": "The citation supports the fact.",
+            }
+            for fact_id in fact_ids
+        ],
+        "validation": {
+            "schema_valid": True,
+            "references_valid": True,
+            "all_pairs_supported": True,
+        },
+    }
 
 
 class ScriptDraftGeneratorTests(unittest.TestCase):
@@ -1250,6 +1401,184 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
             section["section_id"] for section in payload["sections"]
         ])
         self.assertTrue(all(section["claims_ref"] == ["story_42_claim_1"] for section in payload["sections"]))
+
+    def test_llm_script_writer_v4_generates_90_to_120_second_storybrief_script(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+        ranked_stories = mvp_v4_ranked_story_payload()
+        story_brief = mvp_v4_story_brief_payload()
+        grounding_report = mvp_v4_grounding_report_payload(story_brief, ranked_stories)
+        source_citation = {
+            "url": "https://example.com/aura-2",
+            "source_id": "voice-ai-news",
+            "title": "Aura-2 improves voice agent latency",
+            "published_at": "2026-06-09T08:00:00+00:00",
+        }
+        section_types = [
+            "hook",
+            "context",
+            "deep_explanation",
+            "deep_explanation",
+            "deep_explanation",
+            "new_point",
+            "new_point",
+            "new_point",
+            "real_world_impact",
+            "real_world_impact",
+            "real_world_impact",
+            "closing",
+            "closing",
+            "closing",
+            "closing",
+        ]
+        response_payload = {
+            "schema_version": "1",
+            "script_id": "script_mvp_v4_latest",
+            "language": "vi",
+            "target_duration_sec": 110,
+            "hook": "Aura-2 dang day voice agent toi hoi thoai nhanh hon.",
+            "sections": [
+                {
+                    "section_id": f"section_{index + 1}",
+                    "story_id": "story_42",
+                    "section_type": section_type,
+                    "headline": "Aura-2 voice agent",
+                    "narration": (
+                        f"Aura-2 cua Deepgram gắn với voice agent và mốc 300 milliseconds ở beat {index + 1}."
+                    ),
+                    "claims_ref": [f"story_42_fact_{(index % 7) + 1}"],
+                    "citations": [source_citation],
+                }
+                for index, section_type in enumerate(section_types)
+            ],
+            "closing": "Ket lai, Aura-2 dang nhan vao do tre cua voice agent.",
+            "source_links": ["https://example.com/aura-2"],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            story_brief_path = temp / "story-brief.json"
+            grounding_report_path = temp / "grounding-report.json"
+            response_path = temp / "llm-response.json"
+            output_path = temp / "script-draft.json"
+            ranked_path.write_text(json.dumps(ranked_stories), encoding="utf-8")
+            story_brief_path.write_text(json.dumps(story_brief), encoding="utf-8")
+            grounding_report_path.write_text(json.dumps(grounding_report), encoding="utf-8")
+            response_path.write_text(json.dumps(response_payload), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--story-brief",
+                    str(story_brief_path),
+                    "--grounding-report",
+                    str(grounding_report_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertGreaterEqual(payload["target_duration_sec"], 90)
+        self.assertLessEqual(payload["target_duration_sec"], 120)
+        self.assertGreaterEqual(len(payload["sections"]), 15)
+        self.assertLessEqual(len(payload["sections"]), 22)
+        self.assertEqual(MVP_V4_SECTION_TYPES, list(dict.fromkeys(section["section_type"] for section in payload["sections"])))
+        self.assertTrue(all(section["claims_ref"] for section in payload["sections"]))
+        self.assertTrue(all(section["citations"] for section in payload["sections"]))
+
+    def test_llm_script_writer_v4_repairs_sparse_or_unordered_sections(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+        ranked_stories = mvp_v4_ranked_story_payload()
+        story_brief = mvp_v4_story_brief_payload()
+        grounding_report = mvp_v4_grounding_report_payload(story_brief, ranked_stories)
+        source_citation = {
+            "url": "https://example.com/aura-2",
+            "source_id": "voice-ai-news",
+            "title": "Aura-2 improves voice agent latency",
+            "published_at": "2026-06-09T08:00:00+00:00",
+        }
+        response_payload = {
+            "schema_version": "1",
+            "script_id": "script_mvp_v4_latest",
+            "language": "vi",
+            "target_duration_sec": 110,
+            "hook": "Aura-2 dang day voice agent toi hoi thoai nhanh hon.",
+            "sections": [
+                {
+                    "section_id": f"section_{index + 1}",
+                    "story_id": "story_42",
+                    "section_type": "context",
+                    "headline": "Aura-2 voice agent",
+                    "narration": (
+                        "Aura-2 cua Deepgram gan voi voice agent realtime "
+                        f"va moc 300 milliseconds o phan {index + 1}."
+                    ),
+                    "claims_ref": [f"story_42_fact_{(index % 7) + 1}"],
+                    "citations": [source_citation],
+                }
+                for index in range(6)
+            ],
+            "closing": "Ket lai, Aura-2 dang nhan vao do tre cua voice agent.",
+            "source_links": ["https://example.com/aura-2"],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            story_brief_path = temp / "story-brief.json"
+            grounding_report_path = temp / "grounding-report.json"
+            response_path = temp / "llm-response.json"
+            output_path = temp / "script-draft.json"
+            ranked_path.write_text(json.dumps(ranked_stories), encoding="utf-8")
+            story_brief_path.write_text(json.dumps(story_brief), encoding="utf-8")
+            grounding_report_path.write_text(json.dumps(grounding_report), encoding="utf-8")
+            response_path.write_text(json.dumps(response_payload), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--story-brief",
+                    str(story_brief_path),
+                    "--grounding-report",
+                    str(grounding_report_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual(15, len(payload["sections"]))
+        self.assertEqual(
+            MVP_V4_SECTION_TYPES,
+            list(dict.fromkeys(section["section_type"] for section in payload["sections"])),
+        )
+        self.assertTrue(all(section["claims_ref"] for section in payload["sections"]))
+        self.assertTrue(all(section["citations"] for section in payload["sections"]))
 
 
 if __name__ == "__main__":

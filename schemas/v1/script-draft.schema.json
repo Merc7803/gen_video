@@ -23,7 +23,7 @@
       "type": "integer",
       "description": "Target duration for the MVP Shorts video.",
       "minimum": 60,
-      "maximum": 90
+      "maximum": 120
     },
     "hook": {
       "type": "string",
@@ -38,7 +38,7 @@
         "$ref": "#/$defs/section"
       },
       "minItems": 1,
-      "maxItems": 5
+      "maxItems": 22
     },
     "closing": {
       "type": "string",
@@ -86,7 +86,15 @@
         "section_type": {
           "type": "string",
           "description": "Narrative beat for the short video structure.",
-          "enum": ["hook", "context", "new_point", "why_it_matters", "closing"]
+          "enum": [
+            "hook",
+            "context",
+            "deep_explanation",
+            "new_point",
+            "real_world_impact",
+            "why_it_matters",
+            "closing"
+          ]
         },
         "headline": {
           "type": "string",

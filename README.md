@@ -1026,15 +1026,15 @@ Top 1 Ranked Story
 
 ### 2. Script Writer Agent
 
-- [ ] Cập nhật mục tiêu độ dài script phù hợp video 90-120 giây
-- [ ] Viết script theo cấu trúc: hook nhanh -> bối cảnh -> giải thích chuyên
+- [x] Cập nhật mục tiêu độ dài script phù hợp video 90-120 giây
+- [x] Viết script theo cấu trúc: hook nhanh -> bối cảnh -> giải thích chuyên
   sâu -> điểm mới -> tác động thực tế -> kết luận
-- [ ] Chỉ sử dụng nội dung từ `StoryBrief` và bài viết top 1
-- [ ] Bắt buộc sử dụng chi tiết cụ thể khi bài viết có số liệu, tên sản phẩm,
+- [x] Chỉ sử dụng nội dung từ `StoryBrief` và bài viết top 1
+- [x] Bắt buộc sử dụng chi tiết cụ thể khi bài viết có số liệu, tên sản phẩm,
   công ty, nhân vật hoặc mô tả kỹ thuật
-- [ ] Chia script thành các narrative beat ngắn để hỗ trợ 15-22 scene
-- [ ] Giữ giọng văn tiếng Việt tự nhiên, dễ nghe và giải thích thuật ngữ khó
-- [ ] Ép mọi claim thực tế trong script phải có citations
+- [x] Chia script thành các narrative beat ngắn để hỗ trợ 15-22 scene
+- [x] Giữ giọng văn tiếng Việt tự nhiên, dễ nghe và giải thích thuật ngữ khó
+- [x] Ép mọi claim thực tế trong script phải có citations
 
 ### 3. Script Critic Agent
 

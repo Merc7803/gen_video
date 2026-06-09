@@ -101,7 +101,7 @@ class ScriptDraftSchemaTests(unittest.TestCase):
         self.assert_invalid(payload)
 
     def test_rejects_duration_outside_mvp_range(self) -> None:
-        for duration in (59, 91):
+        for duration in (59, 121):
             with self.subTest(duration=duration):
                 payload = valid_script_draft()
                 payload["target_duration_sec"] = duration

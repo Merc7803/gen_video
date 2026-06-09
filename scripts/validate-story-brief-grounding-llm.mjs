@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertGroundingReport,
+  contentHash,
   createGroundingReport,
   inspectPairDeterministically,
   topRankedStory,
@@ -472,13 +473,11 @@ const main = async () => {
   const rankedStories = readJson(options.rankedStoriesPath);
   const story = topRankedStory(rankedStories);
   const contentChunks = chunksFromStory(story);
-  const initialStoryBrief = options.responseFile
-    ? rawStoryBrief
-    : normalizeStoryBriefGroundingCitations({
-        storyBrief: rawStoryBrief,
-        rankedStories,
-        contentChunks,
-      });
+  const initialStoryBrief = normalizeStoryBriefGroundingCitations({
+    storyBrief: rawStoryBrief,
+    rankedStories,
+    contentChunks,
+  });
   const responseFixture = options.responseFile
     ? readJson(options.responseFile)
     : null;
@@ -624,8 +623,12 @@ const main = async () => {
     rankedStories,
     report,
   });
-  if (validated.attempt > 0)
+  if (
+    validated.attempt > 0 ||
+    contentHash(validated.storyBrief) !== contentHash(rawStoryBrief)
+  ) {
     writeJsonAtomically(options.storyBriefPath, validated.storyBrief);
+  }
   writeJsonAtomically(options.outputPath, report);
   console.log(
     `GroundingReport valid for ${validated.storyBrief.story_brief_id}: ${options.outputPath}`,

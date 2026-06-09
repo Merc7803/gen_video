@@ -245,6 +245,7 @@ const asFactArray = (value) => {
 
 const normalizeFactsAndCitations = (brief, article) => {
   const citations = [];
+  const uncitedFacts = [];
   const citationIdsByKey = new Map();
   const citationIdsByRawId = new Map();
   const citationIds = new Set();
@@ -313,18 +314,37 @@ const normalizeFactsAndCitations = (brief, article) => {
       confidence: normalizeConfidence(fact.confidence),
     };
   };
+  const normalizeFactArray = (value) =>
+    asFactArray(value)
+      .map(normalizeFact)
+      .filter((fact) => {
+        if (!fact?.text || (Array.isArray(fact.citations) && fact.citations.length > 0)) return true;
+        uncitedFacts.push(fact);
+        return false;
+      });
+  const normalizedMainEvent = normalizeFact(brief?.main_event);
 
   return {
     citations,
-    main_event: normalizeFact(brief?.main_event),
+    uncitedFacts,
+    main_event: normalizedMainEvent,
     ...Object.fromEntries(
       FACT_FIELDS.filter((field) => field !== "main_event").map((field) => [
         field,
-        asFactArray(brief?.[field]).map(normalizeFact),
+        normalizeFactArray(brief?.[field]),
       ]),
     ),
   };
 };
+
+const evidenceGapsFromUncitedFacts = (facts, article) =>
+  facts
+    .map((fact) => ({
+      text: cleanText(fact?.text, 1200),
+      reason: "missing_valid_citation",
+      related_chunk_ids: [article.content_chunks[0]?.content_chunk_id].filter(Boolean),
+    }))
+    .filter((gap) => gap.text);
 
 const normalizeEvidenceGaps = (gaps, article) =>
   (Array.isArray(gaps) ? gaps : [])
@@ -421,7 +441,10 @@ export const normalizeStoryBrief = (brief, promptInput, retryCount) => {
     entities: normalized.entities,
     impacts: normalized.impacts,
     risks: normalized.risks,
-    evidence_gaps: normalizeEvidenceGaps(brief?.evidence_gaps, article),
+    evidence_gaps: [
+      ...normalizeEvidenceGaps(brief?.evidence_gaps, article),
+      ...evidenceGapsFromUncitedFacts(normalized.uncitedFacts, article),
+    ],
     citations: normalized.citations,
     validation: {status: "valid", retry_count: retryCount},
   };

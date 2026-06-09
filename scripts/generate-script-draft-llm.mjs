@@ -12,6 +12,26 @@ const DEFAULT_MODEL = "gpt-4o-mini";
 const MAX_STORIES = 1;
 const CONTENT_CHUNK_SIZE = 3000;
 const MAX_SECTION_NARRATION_LENGTH = 160;
+const LEGACY_SECTION_TYPES = ["hook", "context", "new_point", "why_it_matters", "closing"];
+const MVP_V4_SECTION_TYPES = ["hook", "context", "deep_explanation", "new_point", "real_world_impact", "closing"];
+const LEGACY_SCRIPT_PROFILE = {
+  sectionTypes: LEGACY_SECTION_TYPES,
+  defaultTargetDurationSec: 60,
+  minTargetDurationSec: 60,
+  maxTargetDurationSec: 90,
+  minSections: 1,
+  maxSections: 5,
+  defaultScriptId: "script_mvp_v2_latest",
+};
+const MVP_V4_SCRIPT_PROFILE = {
+  sectionTypes: MVP_V4_SECTION_TYPES,
+  defaultTargetDurationSec: 110,
+  minTargetDurationSec: 90,
+  maxTargetDurationSec: 120,
+  minSections: 15,
+  maxSections: 22,
+  defaultScriptId: "script_mvp_v4_latest",
+};
 const STORY_BRIEF_FACT_FIELDS = [
   "main_event",
   "context",
@@ -22,7 +42,6 @@ const STORY_BRIEF_FACT_FIELDS = [
   "impacts",
   "risks",
 ];
-const REQUIRED_SECTION_TYPES = ["hook", "context", "new_point", "why_it_matters", "closing"];
 const SECTION_TYPE_ALIASES = new Map([
   ["hook", "hook"],
   ["opening", "hook"],
@@ -30,10 +49,20 @@ const SECTION_TYPE_ALIASES = new Map([
   ["context", "context"],
   ["background", "context"],
   ["boi_canh", "context"],
+  ["deep", "deep_explanation"],
+  ["deep_explanation", "deep_explanation"],
+  ["explanation", "deep_explanation"],
+  ["giai_thich", "deep_explanation"],
+  ["giai_thich_chuyen_sau", "deep_explanation"],
   ["new", "new_point"],
   ["new_point", "new_point"],
   ["main_point", "new_point"],
   ["diem_moi", "new_point"],
+  ["impact", "real_world_impact"],
+  ["real_world_impact", "real_world_impact"],
+  ["practical_impact", "real_world_impact"],
+  ["tac_dong", "real_world_impact"],
+  ["tac_dong_thuc_te", "real_world_impact"],
   ["why", "why_it_matters"],
   ["why_it_matters", "why_it_matters"],
   ["importance", "why_it_matters"],
@@ -395,28 +424,45 @@ export const buildSourceLockedStoriesFromBrief = (storyBrief, {groundingReport, 
   };
 };
 
-const buildPrompt = () =>
-  [
+const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
+  const isMvpV4 = profile === MVP_V4_SCRIPT_PROFILE;
+  const sectionTypes = profile.sectionTypes.join(", ");
+  const structureLine = isMvpV4
+    ? "Structure the video in this order: hook, context, deep_explanation, new_point, real_world_impact, closing."
+    : "Structure the video as exactly five narrative beats in this order: hook, context, new_point, why_it_matters, closing.";
+  const durationLine = isMvpV4
+    ? "Set target_duration_sec between 90 and 120 seconds and create 15 to 22 short narrative sections for scene planning."
+    : "Create a concise MVP script for a short video.";
+  const sourceLine = isMvpV4
+    ? "Use StoryBrief-derived claims and the top article only; do not use outside knowledge or unsupported background."
+    : "Use the article content_chunks as the main source for the video script.";
+  const explanationLine = isMvpV4
+    ? "Use deep_explanation to explain hard terms naturally in Vietnamese, without inventing facts."
+    : "The hook should name the concrete article detail, context should explain only source-provided context, new_point should state the update, why_it_matters should explain why that sourced update matters, and closing should recap without adding new facts.";
+
+  return [
     "You are the Script Writer Agent for a Vietnamese short news video.",
     "Create a ScriptDraft JSON object that conforms to schema_version 1.",
     "You will receive exactly one top-ranked article.",
-    "Use the article content_chunks as the main source for the video script.",
+    sourceLine,
     "You may only use facts explicitly present in the input story.",
     "Allowed source fields are: title, summary, content_chunks, matched_evidence, url, source_id, published_at, citations, and claims.",
     "Do not add numbers, product names, timelines, conclusions, causes, or background context that are not present in the input.",
     "Every factual claim in narration must be supported by citations[] from the same input story.",
     "Use only claim IDs listed in the input claims array for claims_ref.",
-    "Structure the video as exactly five narrative beats in this order: hook, context, new_point, why_it_matters, closing.",
-    "Every section must include section_type with one of those exact values.",
-    "The hook should name the concrete article detail, context should explain only source-provided context, new_point should state the update, why_it_matters should explain why that sourced update matters, and closing should recap without adding new facts.",
+    durationLine,
+    structureLine,
+    `Every section must include section_type with one of these exact values: ${sectionTypes}.`,
+    explanationLine,
     "Split the script into short sections: one section should contain one sentence or one compact idea, ideally under 160 characters.",
     "Do not merge multiple facts into one long section.",
     "If content_chunks contain concrete details such as product names, numbers, latency, languages, dates, or named capabilities, the narration must include at least one of those concrete details instead of generic commentary.",
-    "Use Vietnamese with tone marks.",
+    "Use natural Vietnamese with tone marks and explain difficult terms in plain language when needed.",
     "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
     "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, and source_links.",
     "Return strict JSON only. Do not include markdown.",
   ].join(" ");
+};
 
 const citationKey = (citation) => `${normalizeUrl(citation?.url) || ""}|${cleanText(citation?.source_id, 120)}`;
 
@@ -489,18 +535,76 @@ const normalizeCitationArray = (value) => {
   return value.map((citation) => toCitation(citation, citation)).filter(Boolean);
 };
 
-const normalizeSectionType = (section, index) => {
+const normalizeSectionType = (section, index, profile = LEGACY_SCRIPT_PROFILE) => {
   const rawType = cleanText(section.section_type || section.type || section.stage || section.role, 80)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return SECTION_TYPE_ALIASES.get(rawType) || REQUIRED_SECTION_TYPES[index] || "context";
+  return SECTION_TYPE_ALIASES.get(rawType) || profile.sectionTypes[index] || "context";
 };
 
-const normalizeScriptDraft = (value, sourceLockedStories) => {
+const isMvpV4Profile = (profile) => profile.defaultScriptId === MVP_V4_SCRIPT_PROFILE.defaultScriptId;
+
+const mvpV4SectionTypeForIndex = (index, total) => {
+  if (index === 0) return "hook";
+  if (index === total - 1) return "closing";
+  const middleTypes = [
+    "context",
+    "context",
+    "deep_explanation",
+    "deep_explanation",
+    "deep_explanation",
+    "new_point",
+    "new_point",
+    "real_world_impact",
+    "real_world_impact",
+    "real_world_impact",
+  ];
+  const middleIndex = Math.floor(((index - 1) / Math.max(1, total - 2)) * middleTypes.length);
+  return middleTypes[Math.min(middleTypes.length - 1, middleIndex)];
+};
+
+const fitSectionsToMvpV4Profile = (sections, sourceLockedStories, profile) => {
+  if (!isMvpV4Profile(profile)) return sections;
+
+  const sourceStory = sourceLockedStories[0];
+  const adjustedSections = sections.slice(0, profile.maxSections);
+  const claims = (sourceStory?.claims || []).filter((claim) => claim?.claim_id && cleanText(claim.text, 800));
+
+  for (let index = 0; adjustedSections.length < profile.minSections && claims.length > 0; index += 1) {
+    const claim = claims[index % claims.length];
+    adjustedSections.push({
+      section_id: `section_${adjustedSections.length + 1}`,
+      story_id: sourceStory.story_id,
+      section_type: "context",
+      headline: cleanText(sourceStory.title, 160),
+      narration: cleanText(`${sourceStory.title}: ${claim.text}`, 1000),
+      claims_ref: [claim.claim_id],
+      citations: citationsForClaimIds([claim.claim_id], sourceStory),
+    });
+  }
+
+  return adjustedSections.map((section, index) => {
+    const sourceForSection =
+      sourceLockedStories.find((story) => story.story_id === section.story_id) || sourceStory;
+    const claimsRef = normalizeClaimsRef(section, sourceForSection);
+    const citations = normalizeCitationArray(section.citations);
+    const sourceCitations = citationsForClaimIds(claimsRef, sourceForSection);
+    return {
+      ...section,
+      section_id: `section_${index + 1}`,
+      story_id: cleanText(section.story_id, 120) || sourceForSection?.story_id || "story_1",
+      section_type: mvpV4SectionTypeForIndex(index, adjustedSections.length),
+      claims_ref: claimsRef,
+      citations: citations.length > 0 ? citations : sourceCitations,
+    };
+  });
+};
+
+const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE) => {
   const scriptDraft = unwrapScriptDraft(value);
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
-  const normalizedSections = sections.flatMap((section, index) => {
+  const normalizedSections = fitSectionsToMvpV4Profile(sections.flatMap((section, index) => {
     const sourceStory = sourceLockedStories[index] || sourceLockedStories[0];
     const claimsRef = normalizeClaimsRef(section, sourceStory);
     const citations = normalizeCitationArray(section.citations);
@@ -508,7 +612,7 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
     const baseSection = {
       section_id: cleanText(section.section_id, 120) || `section_${index + 1}`,
       story_id: cleanText(section.story_id, 120) || sourceStory?.story_id || `story_${index + 1}`,
-      section_type: normalizeSectionType(section, index),
+      section_type: normalizeSectionType(section, index, profile),
       headline: cleanText(section.headline || section.title || sourceStory?.title, 160),
       narration: cleanText(section.narration || section.text || section.script || sourceStory?.claims?.[0]?.text || sourceStory?.summary, 1000),
       claims_ref: claimsRef,
@@ -525,7 +629,7 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
       section_id: `${baseSection.section_id}_part_${segmentIndex + 1}`,
       narration,
     }));
-  });
+  }), sourceLockedStories, profile);
   const sourceLinks = Array.isArray(scriptDraft.source_links)
     ? scriptDraft.source_links
         .map((sourceLink) => (typeof sourceLink === "string" ? normalizeUrl(sourceLink) : normalizeUrl(sourceLink?.url)))
@@ -534,9 +638,11 @@ const normalizeScriptDraft = (value, sourceLockedStories) => {
 
   return {
     schema_version: String(scriptDraft.schema_version || "1"),
-    script_id: cleanText(scriptDraft.script_id, 120) || "script_mvp_v2_latest",
+    script_id: cleanText(scriptDraft.script_id, 120) || profile.defaultScriptId,
     language: cleanText(scriptDraft.language, 8) || "vi",
-    target_duration_sec: Number.isInteger(scriptDraft.target_duration_sec) ? scriptDraft.target_duration_sec : 60,
+    target_duration_sec: Number.isInteger(scriptDraft.target_duration_sec)
+      ? scriptDraft.target_duration_sec
+      : profile.defaultTargetDurationSec,
     hook: cleanText(scriptDraft.hook, 280) || "Ba tin AI giọng nói đáng chú ý hôm nay.",
     sections: normalizedSections,
     closing: cleanText(scriptDraft.closing, 280) || "Đó là những điểm chính của bản tin hôm nay.",
@@ -597,7 +703,7 @@ const validateSpecificDetailsUsed = (scriptDraft, sourceLockedStories, errors) =
   }
 };
 
-const callOpenAI = async ({model, sourceLockedStories}) => {
+const callOpenAI = async ({model, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE}) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new Error("OPENAI_API_KEY is required for Script Writer Agent");
@@ -612,7 +718,7 @@ const callOpenAI = async ({model, sourceLockedStories}) => {
     body: JSON.stringify({
       model,
       input: [
-        {role: "system", content: buildPrompt()},
+        {role: "system", content: buildPrompt(profile)},
         {role: "user", content: JSON.stringify({stories: sourceLockedStories})},
       ],
       text: {format: {type: "json_object"}},
@@ -628,7 +734,10 @@ const callOpenAI = async ({model, sourceLockedStories}) => {
   return {rawResponse, parsedResponse: parseOpenAIResponseJson(rawResponse)};
 };
 
-const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories = []}) => {
+const validateScriptDraft = (
+  scriptDraft,
+  {allowedCitationKeys, allowedClaimIds, sourceLockedStories = [], profile = LEGACY_SCRIPT_PROFILE},
+) => {
   const errors = [];
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
 
@@ -641,10 +750,18 @@ const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds,
   if (sections.length === 0) {
     errors.push("ScriptDraft must contain at least one section");
   }
+  if (scriptDraft.target_duration_sec < profile.minTargetDurationSec || scriptDraft.target_duration_sec > profile.maxTargetDurationSec) {
+    errors.push(
+      `ScriptDraft target_duration_sec must be between ${profile.minTargetDurationSec} and ${profile.maxTargetDurationSec}`,
+    );
+  }
+  if (sections.length < profile.minSections || sections.length > profile.maxSections) {
+    errors.push(`ScriptDraft must contain between ${profile.minSections} and ${profile.maxSections} sections`);
+  }
   const sectionTypes = sections.map((section) => section.section_type).filter(Boolean);
-  if (sections.length >= REQUIRED_SECTION_TYPES.length) {
+  if (sections.length >= profile.sectionTypes.length) {
     let cursor = 0;
-    for (const expectedType of REQUIRED_SECTION_TYPES) {
+    for (const expectedType of profile.sectionTypes) {
       const foundIndex = sectionTypes.indexOf(expectedType, cursor);
       if (foundIndex === -1) {
         errors.push(`ScriptDraft is missing required video beat ${expectedType}`);
@@ -659,7 +776,7 @@ const validateScriptDraft = (scriptDraft, {allowedCitationKeys, allowedClaimIds,
     const claimsRef = Array.isArray(section.claims_ref) ? section.claims_ref : [];
     const citations = Array.isArray(section.citations) ? section.citations : [];
 
-    if (section.section_type && !REQUIRED_SECTION_TYPES.includes(section.section_type)) {
+    if (section.section_type && !profile.sectionTypes.includes(section.section_type)) {
       errors.push(`ScriptDraft section ${sectionId} has invalid section_type ${section.section_type}`);
     }
     if (claimsRef.length === 0) {
@@ -742,6 +859,7 @@ const ensureGroundingReport = (options, initialStoryBrief, rankedStories) => {
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
+  const profile = options.storyBriefPath ? MVP_V4_SCRIPT_PROFILE : LEGACY_SCRIPT_PROFILE;
   let sourceLocked;
   if (options.storyBriefPath) {
     const initialStoryBrief = readJson(options.storyBriefPath);
@@ -758,15 +876,15 @@ const main = async () => {
   const startedAt = performance.now();
   const llmResult = options.responseFile
     ? {rawResponse: readJson(options.responseFile), parsedResponse: readJson(options.responseFile)}
-    : await callOpenAI({model: options.model, sourceLockedStories: stories});
+    : await callOpenAI({model: options.model, sourceLockedStories: stories, profile});
   const scriptDraft = llmResult.parsedResponse;
   const shouldRecordLlmRun = Boolean(options.llmRunId) || !options.responseFile;
   const runId = options.llmRunId || generatedRunId("script-writer");
 
   let normalizedScriptDraft;
   try {
-    normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories);
-    validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories: stories});
+    normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories, profile);
+    validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories: stories, profile});
   } catch (error) {
     if (shouldRecordLlmRun) {
       const artifactPath = writeLlmRunArtifact({

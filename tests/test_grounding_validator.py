@@ -83,14 +83,14 @@ def critic_response(*, supported: bool = True) -> dict[str, Any]:
         "results": [
             {
                 "fact_id": "fact_1",
-                "citation_id": "citation_1",
+                "citation_id": "fact_1_citation",
                 "decision": decision,
                 "confidence": 0.99,
                 "reason": "Evidence supports the fact." if supported else "Evidence does not support the fact.",
             },
             {
                 "fact_id": "fact_2",
-                "citation_id": "citation_1",
+                "citation_id": "fact_2_citation",
                 "decision": decision,
                 "confidence": 0.99,
                 "reason": "Evidence supports the fact." if supported else "Evidence does not support the fact.",
@@ -193,6 +193,20 @@ class GroundingValidatorTests(unittest.TestCase):
 
         self.assertEqual(1, gate.returncode)
         self.assertIn("hash", gate.stderr.lower())
+
+    def test_validator_persists_story_brief_that_matches_grounding_report_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            result = self.run_validator(temp, story_brief_payload(), critic_response())
+            self.assertEqual(0, result.returncode, result.stderr)
+
+            gate = self.run_report_gate(
+                temp,
+                temp / "story-brief.json",
+                temp / "grounding-report.json",
+            )
+
+        self.assertEqual(0, gate.returncode, gate.stderr)
 
     def test_report_hash_gate_rejects_missing_fact_citation_pair(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
