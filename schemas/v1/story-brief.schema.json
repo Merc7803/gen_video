@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:story-brief",
+  "title": "StoryBrief v1",
+  "description": "Source-grounded analysis of the top-ranked article for MVP v4.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "story_brief_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "article_id": {
+      "type": "integer"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "main_event": {
+      "$ref": "#/$defs/fact"
+    },
+    "context": {
+      "$ref": "#/$defs/facts"
+    },
+    "what_is_new": {
+      "$ref": "#/$defs/facts"
+    },
+    "important_details": {
+      "$ref": "#/$defs/nonEmptyFacts"
+    },
+    "numbers": {
+      "$ref": "#/$defs/facts"
+    },
+    "entities": {
+      "$ref": "#/$defs/facts"
+    },
+    "impacts": {
+      "$ref": "#/$defs/facts"
+    },
+    "risks": {
+      "$ref": "#/$defs/facts"
+    },
+    "evidence_gaps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidenceGap"
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/citation"
+      },
+      "minItems": 1
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "valid"
+        },
+        "retry_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "required": ["status", "retry_count"],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "story_brief_id",
+    "article_id",
+    "title",
+    "source_id",
+    "source_url",
+    "published_at",
+    "main_event",
+    "context",
+    "what_is_new",
+    "important_details",
+    "numbers",
+    "entities",
+    "impacts",
+    "risks",
+    "evidence_gaps",
+    "citations",
+    "validation"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      }
+    },
+    "nonEmptyFacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fact"
+      },
+      "minItems": 1
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "fact_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "evidence_type": {
+          "enum": ["source_fact", "supported_interpretation"]
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "fact_id",
+        "text",
+        "evidence_type",
+        "citations",
+        "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "citation": {
+      "type": "object",
+      "properties": {
+        "citation_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "content_chunk_id": {
+          "type": "string",
+          "pattern": "^chunk_[1-9][0-9]*$"
+        },
+        "evidence_text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        }
+      },
+      "required": ["citation_id", "url", "content_chunk_id", "evidence_text"],
+      "additionalProperties": false
+    },
+    "evidenceGap": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "related_chunk_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^chunk_[1-9][0-9]*$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": ["text", "reason", "related_chunk_ids"],
+      "additionalProperties": false
+    }
+  }
+}

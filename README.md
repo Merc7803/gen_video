@@ -987,3 +987,166 @@ npm run render:check-duration
 - Scene nhỏ, dễ xem, subtitle không chiếm quá nhiều màn hình.
 - Video MP4 local có voice, subtitle, headline/source card, thumbnail, SRT và metadata JSON.
 - Có log/debug artifact đủ để biết vì sao một bài được nhận, bị loại, được rank cao hoặc được đưa vào video.
+
+## MVP v4 - Video phân tích chuyên sâu
+
+Mục tiêu MVP v4 là tạo một video tiếng Việt dài **90-120 giây** từ duy nhất
+bài viết top 1. Video mở đầu theo phong cách bản tin nhanh, sau đó giải thích
+chuyên sâu nội dung công nghệ và kết thúc bằng tác động thực tế.
+
+Video dự kiến gồm **15-22 scene**, mỗi scene dài khoảng **4-7 giây**. Pipeline
+tự động kiểm tra và sửa nội dung tối đa hai lần, sau đó xuất preview để người
+dùng duyệt trước khi tạo voice và render cuối.
+
+### Luồng tổng quát
+
+```text
+Top 1 Ranked Story
+-> Story Brief
+-> Script Writer
+-> Script Critic
+-> Scene Planner
+-> Visual Planner
+-> Asset Collector
+-> Content Review
+-> Voice / Subtitle
+-> Render
+-> Video Content QA
+```
+
+### 1. Story Brief Agent
+
+- [x] Thiết kế schema `StoryBrief` gồm sự kiện chính, bối cảnh, điểm mới,
+  chi tiết quan trọng, số liệu, thực thể, tác động, rủi ro và citations
+- [x] Tạo `StoryBrief` từ toàn bộ nội dung và metadata của bài viết top 1
+- [x] Ép mọi dữ kiện trong `StoryBrief` phải liên kết với citation hợp lệ
+- [x] Phân biệt dữ kiện từ bài viết, diễn giải được phép và thông tin không đủ bằng chứng
+- [x] Validate `StoryBrief` trước khi chuyển sang Script Writer Agent
+- [x] Lưu artifact vào `data/story-briefs/latest.json`
+
+### 2. Script Writer Agent
+
+- [ ] Cập nhật mục tiêu độ dài script phù hợp video 90-120 giây
+- [ ] Viết script theo cấu trúc: hook nhanh -> bối cảnh -> giải thích chuyên
+  sâu -> điểm mới -> tác động thực tế -> kết luận
+- [ ] Chỉ sử dụng nội dung từ `StoryBrief` và bài viết top 1
+- [ ] Bắt buộc sử dụng chi tiết cụ thể khi bài viết có số liệu, tên sản phẩm,
+  công ty, nhân vật hoặc mô tả kỹ thuật
+- [ ] Chia script thành các narrative beat ngắn để hỗ trợ 15-22 scene
+- [ ] Giữ giọng văn tiếng Việt tự nhiên, dễ nghe và giải thích thuật ngữ khó
+- [ ] Ép mọi claim thực tế trong script phải có citations
+
+### 3. Script Critic Agent
+
+- [ ] Thiết kế schema `ScriptCritique` gồm hook quality, specificity,
+  grounding, clarity, repetition, pacing và citation coverage
+- [ ] Kiểm tra script có nói chung chung dù nguồn có chi tiết cụ thể hay không
+- [ ] Kiểm tra script có thêm claim, kết luận hoặc bối cảnh ngoài nguồn hay không
+- [ ] Kiểm tra cấu trúc bản tin nhanh kết hợp giải thích chuyên sâu
+- [ ] Tự động yêu cầu Script Writer sửa tối đa hai vòng khi chưa đạt tiêu chuẩn
+- [ ] Dừng vòng sửa và xuất cảnh báo nếu vẫn không đạt sau hai lần
+- [ ] Lưu raw critique và lịch sử sửa để debug
+
+### 4. Scene Planner Agent
+
+- [ ] Cập nhật `ScenePlan` để hỗ trợ video 90-120 giây
+- [ ] Lập kế hoạch từ 15-22 scene, mỗi scene mục tiêu khoảng 4-7 giây
+- [ ] Ánh xạ từng narrative beat trong script sang một hoặc nhiều scene
+- [ ] Giới hạn lượng narration, subtitle và on-screen text của từng scene
+- [ ] Tránh giữ một bố cục hoặc visual quá lâu gây đơn điệu
+- [ ] Bắt buộc scene có claim thực tế phải có source card phù hợp
+- [ ] Validate tổng thời lượng scene nằm trong khoảng 90-120 giây
+
+### 5. Visual Planner Agent
+
+- [ ] Thiết kế schema `VisualPlan` cho từng scene gồm visual intent, asset type,
+  search query, source requirements, fallback strategy và license metadata
+- [ ] Đề xuất visual phù hợp từ ảnh bài viết, screenshot sản phẩm, logo, stock
+  footage, biểu đồ, typography và motion graphic
+- [ ] Ưu tiên visual giúp giải thích nội dung thay vì chỉ mang tính trang trí
+- [ ] Không đề xuất visual tạo cảm giác như bằng chứng nếu nguồn không xác nhận
+- [ ] Giới hạn số scene liên tiếp dùng cùng một loại visual
+- [ ] Lưu output vào `data/visual-plans/latest.json`
+
+### 6. Asset Collector
+
+- [ ] Chỉ tự động tải asset từ danh sách nguồn được phép sử dụng
+- [ ] Lưu URL nguồn, giấy phép, tác giả và thời điểm tải của từng asset
+- [ ] Liên kết asset với scene và visual intent tương ứng
+- [ ] Validate định dạng, kích thước, tỷ lệ khung hình và khả năng đọc asset
+- [ ] Fallback sang typography, biểu đồ hoặc motion graphic khi thiếu asset
+- [ ] Không làm pipeline thất bại chỉ vì thiếu visual phụ
+- [ ] Tạo manifest tại `data/assets/latest-manifest.json`
+
+### 7. Content Review
+
+- [ ] Tạo preview gồm Story Brief, script, scene plan, visual plan và citations
+- [ ] Hiển thị cảnh báo cho claim thiếu citation, visual thiếu nguồn và scene
+  có quá nhiều nội dung
+- [ ] Cho phép duyệt hoặc từ chối kế hoạch trước khi tạo voice và render cuối
+- [ ] Lưu trạng thái review cùng người duyệt, thời gian và ghi chú
+- [ ] Chỉ cho pipeline tiếp tục khi preview được duyệt
+
+### 8. Voice / Subtitle Agent
+
+- [ ] Điều chỉnh speaking rate để narration 90-120 giây vẫn tự nhiên
+- [ ] Sinh voice và subtitle sau khi Content Review được duyệt
+- [ ] Tạo timestamp subtitle chi tiết để đồng bộ narration với từng scene
+- [ ] Giới hạn mỗi subtitle khoảng 5-10 từ và tránh che visual quan trọng
+- [ ] Nhấn mạnh từ khóa chính nhưng không lạm dụng hiệu ứng
+- [ ] Cập nhật scene timing theo audio và subtitle thực tế
+
+### 9. Render Agent
+
+- [ ] Render đầy đủ 15-22 scene từ `ScenePlan` và `VisualPlan` đã duyệt
+- [ ] Hỗ trợ ảnh bài viết, screenshot, stock asset, biểu đồ, typography và motion graphic
+- [ ] Hiển thị source card rõ ràng nhưng không che nội dung chính
+- [ ] Thêm chuyển cảnh và chuyển động vừa đủ để giữ nhịp xem
+- [ ] Xuất MP4, SRT, thumbnail, metadata JSON và asset manifest
+- [ ] Ghi ID của story brief, script, critique, scene plan và visual plan vào metadata
+
+### 10. Video Content QA Agent
+
+- [ ] Thiết kế schema `VideoContentQAReport`
+- [ ] Kiểm tra hook strength, specificity, grounding, narration clarity,
+  pacing, visual variety và citation coverage
+- [ ] Kiểm tra thời lượng video cuối nằm trong khoảng 90-120 giây
+- [ ] Kiểm tra audio, subtitle, scene timing và visual có đồng bộ hay không
+- [ ] Kiểm tra visual asset có nguồn và license metadata hợp lệ
+- [ ] Kiểm tra source card xuất hiện đúng ở scene có claim thực tế
+- [ ] Fail pipeline nếu có claim không có citation hoặc asset không rõ nguồn
+- [ ] Lưu QA report vào `data/qa-reports/latest.json`
+
+### 11. End-to-end MVP v4
+
+- [ ] Thêm command `npm run mvp:v4:prepare-review` để chạy từ top story đến
+  preview chờ duyệt
+- [ ] Thêm command `npm run mvp:v4:render-approved` để tạo voice, render và QA
+  sau khi preview được duyệt
+- [ ] Thêm command `npm run mvp:v4:dry-run` dùng fixture offline
+- [ ] In summary gồm top story, script duration, critic rounds, số scene,
+  asset coverage, citation coverage, QA result và output path
+- [ ] Tạo fixture end-to-end cho video 90-120 giây gồm đủ asset và trường hợp
+  phải fallback visual
+
+### Tiêu chí hoàn thành MVP v4
+
+- Video chỉ sử dụng bài viết top 1 và phân tích đủ sâu nội dung bài.
+- Video dài 90-120 giây, gồm 15-22 scene có nhịp dựng cân bằng.
+- Script kết hợp bản tin nhanh và giải thích chuyên sâu, không nói chung chung.
+- Mọi claim thực tế đều có citation hợp lệ từ bài viết gốc.
+- Visual đa dạng, có ích cho việc giải thích và có nguồn sử dụng rõ ràng.
+- Script Critic tự sửa tối đa hai lần trước khi yêu cầu review thủ công.
+- Người dùng duyệt được toàn bộ nội dung và visual trước khi render cuối.
+- Video cuối có voice, subtitle, source card, asset manifest và QA report.
+
+### Decision log
+
+- Chỉ sử dụng bài viết top 1 để có đủ chiều sâu cho video.
+- Chọn phong cách kết hợp bản tin nhanh và giải thích chuyên sâu.
+- Mục tiêu thời lượng video là 90-120 giây.
+- Chọn nhịp dựng cân bằng với 15-22 scene, mỗi scene khoảng 4-7 giây.
+- Visual Planner tự động lập kế hoạch và Asset Collector chỉ tải từ nguồn được
+  phép; khi thiếu asset sẽ fallback sang visual tự tạo.
+- Script Critic và QA được tự sửa tối đa hai vòng, sau đó bắt buộc review thủ
+  công trước khi tạo voice và render cuối.

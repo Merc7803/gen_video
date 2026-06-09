@@ -1,6 +1,8 @@
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {assertGroundingReport, validateStoryBriefSchema} from "./lib/grounding-validation.mjs";
 import {recordLlmRunManifest, writeLlmRunArtifact} from "./lib/llm-run-store.mjs";
 
 const DEFAULT_INPUT_PATH = "data/ranked-stories/latest.json";
@@ -10,6 +12,16 @@ const DEFAULT_MODEL = "gpt-4o-mini";
 const MAX_STORIES = 1;
 const CONTENT_CHUNK_SIZE = 3000;
 const MAX_SECTION_NARRATION_LENGTH = 160;
+const STORY_BRIEF_FACT_FIELDS = [
+  "main_event",
+  "context",
+  "what_is_new",
+  "important_details",
+  "numbers",
+  "entities",
+  "impacts",
+  "risks",
+];
 const REQUIRED_SECTION_TYPES = ["hook", "context", "new_point", "why_it_matters", "closing"];
 const SECTION_TYPE_ALIASES = new Map([
   ["hook", "hook"],
@@ -56,6 +68,8 @@ const parseArgs = (argv) => {
     llmRunId: process.env.LLM_RUN_ID || null,
     llmItemId: null,
     database: null,
+    storyBriefPath: null,
+    groundingReportPath: "data/grounding-reports/latest.json",
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -84,6 +98,12 @@ const parseArgs = (argv) => {
       index += 1;
     } else if (arg === "--database") {
       options.database = argv[index + 1];
+      index += 1;
+    } else if (arg === "--story-brief") {
+      options.storyBriefPath = argv[index + 1];
+      index += 1;
+    } else if (arg === "--grounding-report") {
+      options.groundingReportPath = argv[index + 1];
       index += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -293,6 +313,86 @@ export const buildSourceLockedStories = (rankedStories) => {
   }
 
   return {stories: sourceLockedStories, allowedCitationKeys, allowedClaimIds};
+};
+
+const storyBriefFacts = (storyBrief) =>
+  STORY_BRIEF_FACT_FIELDS.flatMap((field) =>
+    field === "main_event" ? [storyBrief?.[field]] : storyBrief?.[field] || [],
+  ).filter(Boolean);
+
+export const buildSourceLockedStoriesFromBrief = (storyBrief, {groundingReport, rankedStories} = {}) => {
+  if (storyBrief?.validation?.status !== "valid") {
+    throw new Error("StoryBrief validation status must be valid before Script Writer Agent");
+  }
+  validateStoryBriefSchema(storyBrief);
+  if (!groundingReport || !rankedStories) {
+    throw new Error("GroundingReport and ranked story input are required before Script Writer Agent");
+  }
+  assertGroundingReport({storyBrief, rankedStories, report: groundingReport});
+
+  const storyId = toStoryId({article_id: storyBrief.article_id}, 0);
+  const fallbackCitation = toCitation(
+    {
+      url: storyBrief.source_url,
+      source_id: storyBrief.source_id,
+      title: storyBrief.title,
+      published_at: storyBrief.published_at,
+    },
+    storyBrief,
+  );
+  if (!fallbackCitation) {
+    throw new Error("StoryBrief must include a valid source URL, source_id, and title");
+  }
+
+  const citationById = new Map(
+    (Array.isArray(storyBrief.citations) ? storyBrief.citations : [])
+      .filter((citation) => citation?.citation_id && cleanText(citation.evidence_text, 4000))
+      .map((citation) => [citation.citation_id, citation]),
+  );
+  const claims = storyBriefFacts(storyBrief).map((fact, index) => {
+    const evidence = (Array.isArray(fact.citations) ? fact.citations : [])
+      .map((citationId) => citationById.get(citationId))
+      .filter(Boolean);
+    if (!cleanText(fact.text, 800) || evidence.length === 0) {
+      throw new Error(`StoryBrief fact ${fact.fact_id || "(missing)"} must have valid citations`);
+    }
+    return {
+      claim_id: `${storyId}_${cleanText(fact.fact_id || `fact_${index + 1}`, 80)}`,
+      text: cleanText(fact.text, 800),
+      citations: [fallbackCitation],
+    };
+  });
+  if (claims.length === 0) {
+    throw new Error("StoryBrief must contain at least one cited fact");
+  }
+
+  const evidenceChunks = [...citationById.values()].map((citation, index) => ({
+    chunk_id: cleanText(citation.content_chunk_id, 120) || `chunk_${index + 1}`,
+    start_char: 0,
+    end_char: cleanText(citation.evidence_text, 4000).length,
+    text: cleanText(citation.evidence_text, 4000),
+  }));
+  const allowedCitationKeys = new Set([citationKey(fallbackCitation)]);
+  const allowedClaimIds = new Set(claims.map((claim) => claim.claim_id));
+
+  return {
+    stories: [
+      {
+        story_id: storyId,
+        title: cleanText(storyBrief.title, 300),
+        summary: cleanText(storyBrief.main_event?.text, 800),
+        content_chunks: evidenceChunks,
+        matched_evidence: evidenceChunks.map((chunk) => chunk.text),
+        url: fallbackCitation.url,
+        source_id: fallbackCitation.source_id,
+        published_at: cleanText(storyBrief.published_at, 80),
+        citations: [fallbackCitation],
+        claims,
+      },
+    ],
+    allowedCitationKeys,
+    allowedClaimIds,
+  };
 };
 
 const buildPrompt = () =>
@@ -607,9 +707,54 @@ const validationErrorsFrom = (error) => {
   return lines.length > 0 ? lines : [message];
 };
 
+const ensureGroundingReport = (options, initialStoryBrief, rankedStories) => {
+  const readAndAssert = () => {
+    if (!existsSync(path.resolve(options.groundingReportPath))) throw new Error("GroundingReport does not exist");
+    const storyBrief = readJson(options.storyBriefPath);
+    const report = readJson(options.groundingReportPath);
+    assertGroundingReport({storyBrief, rankedStories, report});
+    return {groundingReport: report, storyBrief};
+  };
+  try {
+    return readAndAssert();
+  } catch (initialError) {
+    const validatorPath = fileURLToPath(new URL("./validate-story-brief-grounding-llm.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [
+        validatorPath,
+        "--story-brief",
+        options.storyBriefPath,
+        "--ranked-stories",
+        options.inputPath,
+        "--output",
+        options.groundingReportPath,
+      ],
+      {encoding: "utf-8", env: process.env, timeout: 180_000},
+    );
+    if (result.status !== 0) {
+      const detail = (result.stderr || result.stdout || initialError.message).trim();
+      throw new Error(`GroundingReport validation failed: ${detail || initialStoryBrief.story_brief_id}`);
+    }
+    return readAndAssert();
+  }
+};
+
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const {stories, allowedCitationKeys, allowedClaimIds} = buildSourceLockedStories(readJson(options.inputPath));
+  let sourceLocked;
+  if (options.storyBriefPath) {
+    const initialStoryBrief = readJson(options.storyBriefPath);
+    if (initialStoryBrief?.validation?.status !== "valid") {
+      throw new Error("StoryBrief validation status must be valid before Script Writer Agent");
+    }
+    const rankedStories = readJson(options.inputPath);
+    const {groundingReport, storyBrief} = ensureGroundingReport(options, initialStoryBrief, rankedStories);
+    sourceLocked = buildSourceLockedStoriesFromBrief(storyBrief, {groundingReport, rankedStories});
+  } else {
+    sourceLocked = buildSourceLockedStories(readJson(options.inputPath));
+  }
+  const {stories, allowedCitationKeys, allowedClaimIds} = sourceLocked;
   const startedAt = performance.now();
   const llmResult = options.responseFile
     ? {rawResponse: readJson(options.responseFile), parsedResponse: readJson(options.responseFile)}
