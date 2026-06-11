@@ -426,6 +426,51 @@ class GroundingValidatorTests(unittest.TestCase):
         self.assertIn("main_event", payload["keys"])
         self.assertIn("citations", payload["keys"])
 
+    def test_prune_rejected_optional_facts_records_evidence_gap(self) -> None:
+        brief = story_brief_payload()
+        brief["impacts"] = [
+            {
+                "fact_id": "impact_1",
+                "text": "This unsupported impact should be removed.",
+                "evidence_type": "supported_interpretation",
+                "citations": ["fact_1_citation"],
+                "confidence": 0.7,
+            }
+        ]
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {pruneRejectedOptionalFacts} from "
+                    "'./scripts/validate-story-brief-grounding-llm.mjs';"
+                    f"const storyBrief={json.dumps(brief)};"
+                    "const pruned=pruneRejectedOptionalFacts({storyBrief,failedPairs:[{"
+                    "fact_id:'impact_1',content_chunk_id:'chunk_1'"
+                    "}]});"
+                    "console.log(JSON.stringify({"
+                    "impacts:pruned.impacts,"
+                    "main_event:pruned.main_event,"
+                    "important_details:pruned.important_details,"
+                    "evidence_gaps:pruned.evidence_gaps"
+                    "}));"
+                ),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual([], payload["impacts"])
+        self.assertEqual("fact_1", payload["main_event"]["fact_id"])
+        self.assertTrue(payload["important_details"])
+        self.assertEqual("grounding_rejected", payload["evidence_gaps"][-1]["reason"])
+        self.assertEqual(["chunk_1"], payload["evidence_gaps"][-1]["related_chunk_ids"])
+
     def test_grounding_citation_normalizer_uses_fact_specific_evidence(self) -> None:
         brief = story_brief_payload(
             "It supports conversational applications that need faster turn taking."

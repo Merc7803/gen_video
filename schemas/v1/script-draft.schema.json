@@ -55,6 +55,14 @@
       },
       "minItems": 1,
       "uniqueItems": true
+    },
+    "claim_mappings": {
+      "type": "array",
+      "description": "Source-locked mapping from script claims to StoryBrief facts and citations.",
+      "items": {
+        "$ref": "#/$defs/claimMapping"
+      },
+      "minItems": 1
     }
   },
   "required": [
@@ -65,7 +73,8 @@
     "hook",
     "sections",
     "closing",
-    "source_links"
+    "source_links",
+    "claim_mappings"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -165,6 +174,33 @@
         }
       },
       "required": ["url", "source_id", "title"],
+      "additionalProperties": false
+    },
+    "claimMapping": {
+      "type": "object",
+      "properties": {
+        "claim_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "fact_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "citation_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": ["claim_id", "fact_id", "citation_ids"],
       "additionalProperties": false
     }
   }

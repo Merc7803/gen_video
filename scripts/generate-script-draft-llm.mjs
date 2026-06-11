@@ -28,7 +28,7 @@ const MVP_V4_SCRIPT_PROFILE = {
   defaultTargetDurationSec: 110,
   minTargetDurationSec: 90,
   maxTargetDurationSec: 120,
-  minSections: 15,
+  minSections: 8,
   maxSections: 22,
   defaultScriptId: "script_mvp_v4_latest",
 };
@@ -387,6 +387,8 @@ export const buildSourceLockedStoriesFromBrief = (storyBrief, {groundingReport, 
     }
     return {
       claim_id: `${storyId}_${cleanText(fact.fact_id || `fact_${index + 1}`, 80)}`,
+      fact_id: cleanText(fact.fact_id || `fact_${index + 1}`, 80),
+      citation_ids: evidence.map((citation) => citation.citation_id),
       text: cleanText(fact.text, 800),
       citations: [fallbackCitation],
     };
@@ -431,7 +433,7 @@ const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
     ? "Structure the video in this order: hook, context, deep_explanation, new_point, real_world_impact, closing."
     : "Structure the video as exactly five narrative beats in this order: hook, context, new_point, why_it_matters, closing.";
   const durationLine = isMvpV4
-    ? "Set target_duration_sec between 90 and 120 seconds and create 15 to 22 short narrative sections for scene planning."
+    ? "Set target_duration_sec between 90 and 120 seconds and create 8 to 14 source-dense narrative beats. Do not repeat claims just to reach a scene count; the Scene Planner may split beats into 15 to 22 scenes later."
     : "Create a concise MVP script for a short video.";
   const sourceLine = isMvpV4
     ? "Use StoryBrief-derived claims and the top article only; do not use outside knowledge or unsupported background."
@@ -459,7 +461,7 @@ const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
     "If content_chunks contain concrete details such as product names, numbers, latency, languages, dates, or named capabilities, the narration must include at least one of those concrete details instead of generic commentary.",
     "Use natural Vietnamese with tone marks and explain difficult terms in plain language when needed.",
     "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
-    "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, and source_links.",
+    "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, source_links, and claim_mappings.",
     "Return strict JSON only. Do not include markdown.",
   ].join(" ");
 };
@@ -541,6 +543,15 @@ const normalizeSectionType = (section, index, profile = LEGACY_SCRIPT_PROFILE) =
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
   return SECTION_TYPE_ALIASES.get(rawType) || profile.sectionTypes[index] || "context";
+};
+
+const normalizeSchemaId = (value, fallback) => {
+  const normalized = cleanText(value, 120)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/[_-]+/g, "_")
+    .replace(/^[_-]+|[_-]+$/g, "");
+  return normalized || fallback;
 };
 
 const isMvpV4Profile = (profile) => profile.defaultScriptId === MVP_V4_SCRIPT_PROFILE.defaultScriptId;
@@ -635,10 +646,20 @@ const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIP
         .map((sourceLink) => (typeof sourceLink === "string" ? normalizeUrl(sourceLink) : normalizeUrl(sourceLink?.url)))
         .filter(Boolean)
     : [...new Set(normalizedSections.flatMap((section) => section.citations.map((citation) => citation.url)))];
+  const claimMappings = sourceLockedStories.flatMap((story) =>
+    (story.claims || []).map((claim, index) => ({
+      claim_id: claim.claim_id,
+      fact_id: claim.fact_id || claim.claim_id,
+      citation_ids:
+        Array.isArray(claim.citation_ids) && claim.citation_ids.length > 0
+          ? claim.citation_ids
+          : [`citation_${index + 1}`],
+    })),
+  );
 
   return {
     schema_version: String(scriptDraft.schema_version || "1"),
-    script_id: cleanText(scriptDraft.script_id, 120) || profile.defaultScriptId,
+    script_id: normalizeSchemaId(scriptDraft.script_id, profile.defaultScriptId),
     language: cleanText(scriptDraft.language, 8) || "vi",
     target_duration_sec: Number.isInteger(scriptDraft.target_duration_sec)
       ? scriptDraft.target_duration_sec
@@ -647,6 +668,7 @@ const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIP
     sections: normalizedSections,
     closing: cleanText(scriptDraft.closing, 280) || "Đó là những điểm chính của bản tin hôm nay.",
     source_links: [...new Set(sourceLinks)],
+    claim_mappings: claimMappings,
   };
 };
 

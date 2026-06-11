@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:script-critique",
+  "title": "ScriptCritique v1",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "critique_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "script_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "status": {
+      "enum": ["pass", "revision_required", "manual_review_required"]
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
+    "hard_gates": {
+      "type": "object",
+      "properties": {
+        "grounding": {
+          "type": "boolean"
+        },
+        "citation_coverage": {
+          "type": "boolean"
+        }
+      },
+      "required": ["grounding", "citation_coverage"],
+      "additionalProperties": false
+    },
+    "scores": {
+      "type": "object",
+      "properties": {
+        "hook_quality": {
+          "$ref": "#/$defs/score"
+        },
+        "specificity": {
+          "$ref": "#/$defs/score"
+        },
+        "clarity": {
+          "$ref": "#/$defs/score"
+        },
+        "structure": {
+          "$ref": "#/$defs/score"
+        },
+        "pacing": {
+          "$ref": "#/$defs/score"
+        },
+        "repetition": {
+          "$ref": "#/$defs/score"
+        },
+        "weighted_total": {
+          "$ref": "#/$defs/score"
+        }
+      },
+      "required": [
+        "hook_quality",
+        "specificity",
+        "clarity",
+        "structure",
+        "pacing",
+        "repetition",
+        "weighted_total"
+      ],
+      "additionalProperties": false
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["ok", "errors"],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "critique_id",
+    "script_id",
+    "status",
+    "round",
+    "hard_gates",
+    "scores",
+    "findings",
+    "summary",
+    "validation"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "finding_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "section_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "enum": [
+            "hook_quality",
+            "specificity",
+            "grounding",
+            "clarity",
+            "structure",
+            "pacing",
+            "repetition",
+            "citation_coverage",
+            "scoring_consistency"
+          ]
+        },
+        "severity": {
+          "enum": ["warning", "error", "critical"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "source_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "suggested_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "must_fix": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "finding_id",
+        "section_id",
+        "category",
+        "severity",
+        "message",
+        "source_evidence",
+        "suggested_revision",
+        "must_fix"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

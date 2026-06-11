@@ -93,6 +93,7 @@ const buildScriptDraft = (rankedStories) => {
   const stories = Array.isArray(rankedStories.stories) ? rankedStories.stories : [];
   const sections = [];
   const sourceLinks = [];
+  const claimMappings = [];
 
   for (const story of stories) {
     if (sections.length >= MAX_STORIES) {
@@ -112,6 +113,11 @@ const buildScriptDraft = (rankedStories) => {
       narration: toNarration(story, sectionNumber - 1),
       claims_ref: [`claim_${sectionNumber}`],
       citations: [citation],
+    });
+    claimMappings.push({
+      claim_id: `claim_${sectionNumber}`,
+      fact_id: `claim_${sectionNumber}`,
+      citation_ids: [`citation_${sectionNumber}`],
     });
     sourceLinks.push(citation.url);
   }
@@ -133,6 +139,7 @@ const buildScriptDraft = (rankedStories) => {
     sections,
     closing: "Theo dõi để cập nhật nhanh các chuyển động mới nhất của AI giọng nói và AI hội thoại.",
     source_links: [...new Set(sourceLinks)],
+    claim_mappings: claimMappings,
   };
 };
 

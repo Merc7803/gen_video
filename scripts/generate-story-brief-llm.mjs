@@ -237,6 +237,15 @@ const safeCitationId = (value) => {
   return SAFE_ID_PATTERN.test(text) ? text : "";
 };
 
+const safeStoryBriefId = (value, fallback) => {
+  const text = cleanText(value, 120)
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^[_-]+|[_-]+$/g, "")
+    .replace(/[_-]{2,}/g, "_");
+  return SAFE_ID_PATTERN.test(text) ? text : fallback;
+};
+
 const asFactArray = (value) => {
   if (Array.isArray(value)) return value;
   if (value && typeof value === "object") return [value];
@@ -363,6 +372,24 @@ const normalizeEvidenceGaps = (gaps, article) =>
     })
     .filter((gap) => gap?.text);
 
+const importantDetailsWithFallback = (normalized) => {
+  if (normalized.important_details.length > 0 || !normalized.main_event?.citations?.length) {
+    return normalized.important_details;
+  }
+  const factIds = new Set(
+    FACT_FIELDS.flatMap((field) => asFactArray(normalized[field]))
+      .map((fact) => fact?.fact_id)
+      .filter(Boolean),
+  );
+  let factId = "detail_from_main_event";
+  let suffix = 2;
+  while (factIds.has(factId)) {
+    factId = `detail_from_main_event_${suffix}`;
+    suffix += 1;
+  }
+  return [{...normalized.main_event, fact_id: factId}];
+};
+
 export const validateStoryBrief = (brief, promptInput) => {
   validateStoryBriefSchema(brief);
   const errors = [];
@@ -427,7 +454,7 @@ export const normalizeStoryBrief = (brief, promptInput, retryCount) => {
   const normalized = normalizeFactsAndCitations(brief, article);
   return {
     schema_version: "1",
-    story_brief_id: cleanText(brief?.story_brief_id, 120) || `story_${article.article_id}_brief`,
+    story_brief_id: safeStoryBriefId(brief?.story_brief_id, `story_${article.article_id}_brief`),
     article_id: article.article_id,
     title: article.title,
     source_id: article.source_id,
@@ -436,7 +463,7 @@ export const normalizeStoryBrief = (brief, promptInput, retryCount) => {
     main_event: normalized.main_event,
     context: normalized.context,
     what_is_new: normalized.what_is_new,
-    important_details: normalized.important_details,
+    important_details: importantDetailsWithFallback(normalized),
     numbers: normalized.numbers,
     entities: normalized.entities,
     impacts: normalized.impacts,

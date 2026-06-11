@@ -27,6 +27,8 @@
     "mvp:v4:generate-story-brief": "node scripts/generate-story-brief-llm.mjs",
     "mvp:v4:validate-grounding": "node scripts/validate-story-brief-grounding-llm.mjs",
     "mvp:v4:generate-script": "node scripts/generate-script-draft-llm.mjs --story-brief data/story-briefs/latest.json --grounding-report data/grounding-reports/latest.json",
+    "mvp:v4:critique-script": "node scripts/run-script-review-loop.mjs --output data/script-drafts/latest.json",
+    "mvp:v4:review-script": "node scripts/run-script-review-loop.mjs",
     "mvp:v3:dry-run": "node scripts/mvp-v3-dry-run.mjs",
     "llm:latest": "node scripts/show-latest-llm-run.mjs",
     "storage:retention": "node scripts/apply-retention-policy.mjs"

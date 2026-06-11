@@ -1493,7 +1493,7 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
         self.assert_valid_script_draft(payload)
         self.assertGreaterEqual(payload["target_duration_sec"], 90)
         self.assertLessEqual(payload["target_duration_sec"], 120)
-        self.assertGreaterEqual(len(payload["sections"]), 15)
+        self.assertGreaterEqual(len(payload["sections"]), 8)
         self.assertLessEqual(len(payload["sections"]), 22)
         self.assertEqual(MVP_V4_SECTION_TYPES, list(dict.fromkeys(section["section_type"] for section in payload["sections"])))
         self.assertTrue(all(section["claims_ref"] for section in payload["sections"]))
@@ -1572,13 +1572,103 @@ class ScriptDraftGeneratorTests(unittest.TestCase):
             payload = json.loads(output_path.read_text(encoding="utf-8"))
 
         self.assert_valid_script_draft(payload)
-        self.assertEqual(15, len(payload["sections"]))
+        self.assertEqual(8, len(payload["sections"]))
         self.assertEqual(
             MVP_V4_SECTION_TYPES,
             list(dict.fromkeys(section["section_type"] for section in payload["sections"])),
         )
         self.assertTrue(all(section["claims_ref"] for section in payload["sections"]))
         self.assertTrue(all(section["citations"] for section in payload["sections"]))
+
+    def test_llm_script_writer_v4_keeps_evidence_sized_script_without_padding_to_scene_count(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-script-draft-llm.mjs"
+        ranked_stories = mvp_v4_ranked_story_payload()
+        story_brief = mvp_v4_story_brief_payload()
+        grounding_report = mvp_v4_grounding_report_payload(story_brief, ranked_stories)
+        source_citation = {
+            "url": "https://example.com/aura-2",
+            "source_id": "voice-ai-news",
+            "title": "Aura-2 improves voice agent latency",
+            "published_at": "2026-06-09T08:00:00+00:00",
+        }
+        section_types = [
+            "hook",
+            "context",
+            "deep_explanation",
+            "deep_explanation",
+            "new_point",
+            "real_world_impact",
+            "real_world_impact",
+            "closing",
+        ]
+        response_payload = {
+            "schema_version": "1",
+            "script_id": "script_42dot_GleoAI",
+            "language": "vi",
+            "target_duration_sec": 100,
+            "hook": "Aura-2 dua voice agent den hoi thoai nhanh hon.",
+            "sections": [
+                {
+                    "section_id": f"section_{index + 1}",
+                    "story_id": "story_42",
+                    "section_type": section_type,
+                    "headline": "Aura-2 voice agent",
+                    "narration": (
+                        f"Beat {index + 1} noi ve Aura-2, voice agent va moc do tre 300 milliseconds."
+                    ),
+                    "claims_ref": [f"story_42_fact_{(index % 7) + 1}"],
+                    "citations": [source_citation],
+                }
+                for index, section_type in enumerate(section_types)
+            ],
+            "closing": "Ket lai, Aura-2 tap trung vao hoi thoai bang giong noi nhanh hon.",
+            "source_links": ["https://example.com/aura-2"],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            story_brief_path = temp / "story-brief.json"
+            grounding_report_path = temp / "grounding-report.json"
+            response_path = temp / "llm-response.json"
+            output_path = temp / "script-draft.json"
+            ranked_path.write_text(json.dumps(ranked_stories), encoding="utf-8")
+            story_brief_path.write_text(json.dumps(story_brief), encoding="utf-8")
+            grounding_report_path.write_text(json.dumps(grounding_report), encoding="utf-8")
+            response_path.write_text(json.dumps(response_payload), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(ranked_path),
+                    "--story-brief",
+                    str(story_brief_path),
+                    "--grounding-report",
+                    str(grounding_report_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_script_draft(payload)
+        self.assertEqual("script_42dot_gleoai", payload["script_id"])
+        self.assertEqual(8, len(payload["sections"]))
+        self.assertEqual(MVP_V4_SECTION_TYPES, list(dict.fromkeys(section["section_type"] for section in payload["sections"])))
+        self.assertNotIn(
+            "Aura-2 improves voice agent latency:",
+            "\n".join(section["narration"] for section in payload["sections"]),
+        )
 
 
 if __name__ == "__main__":

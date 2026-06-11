@@ -514,6 +514,40 @@ class StoryBriefGeneratorTests(unittest.TestCase):
         self.assertEqual(["citation_1"], payload["important_details"][0]["citations"])
         self.assertEqual("citation_1", payload["citations"][0]["citation_id"])
 
+    def test_normalizes_story_brief_id_to_schema_safe_lowercase_id(self) -> None:
+        response = valid_story_brief_response()
+        response["story_brief_id"] = "42dot In-Car AI Agent Launch"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            response_path = temp / "response.json"
+            output_path = temp / "story-brief.json"
+            ranked_path.write_text(json.dumps(ranked_story_payload()), encoding="utf-8")
+            response_path.write_text(json.dumps(response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(GENERATOR_PATH),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual("42dot_in-car_ai_agent_launch", payload["story_brief_id"])
+
     def test_moves_uncited_risks_to_evidence_gaps(self) -> None:
         response = valid_story_brief_response()
         response["risks"] = [
@@ -562,6 +596,63 @@ class StoryBriefGeneratorTests(unittest.TestCase):
         self.assertEqual([], payload["risks"])
         self.assertTrue(
             any("deployment readiness" in gap["text"] for gap in payload["evidence_gaps"])
+        )
+
+    def test_uses_cited_main_event_when_all_important_details_are_uncited(self) -> None:
+        response = valid_story_brief_response()
+        response["important_details"] = [
+            {
+                "fact_id": "detail_without_citation",
+                "text": "This unsupported detail should become an evidence gap.",
+                "evidence_type": "source_fact",
+                "citations": [],
+                "confidence": 0.8,
+            }
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            response_path = temp / "response.json"
+            output_path = temp / "story-brief.json"
+            ranked_path.write_text(json.dumps(ranked_story_payload()), encoding="utf-8")
+            response_path.write_text(json.dumps(response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(GENERATOR_PATH),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(1, len(payload["important_details"]))
+        self.assertEqual(payload["main_event"]["text"], payload["important_details"][0]["text"])
+        self.assertEqual(
+            payload["main_event"]["citations"],
+            payload["important_details"][0]["citations"],
+        )
+        self.assertNotEqual(
+            payload["main_event"]["fact_id"],
+            payload["important_details"][0]["fact_id"],
+        )
+        self.assertTrue(
+            any(
+                "unsupported detail" in gap["text"].lower()
+                for gap in payload["evidence_gaps"]
+            )
         )
 
     def test_rejects_evidence_text_not_present_in_referenced_chunk(self) -> None:

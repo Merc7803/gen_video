@@ -60,6 +60,13 @@ def valid_script_draft() -> dict[str, Any]:
         ],
         "closing": "Theo dõi để cập nhật nhanh các tin AI đáng chú ý mỗi ngày.",
         "source_links": ["https://example.com/speech-ai-news"],
+        "claim_mappings": [
+            {
+                "claim_id": "claim_1",
+                "fact_id": "fact_1",
+                "citation_ids": ["citation_1"],
+            }
+        ],
     }
 
 

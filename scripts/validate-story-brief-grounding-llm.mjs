@@ -467,6 +467,62 @@ export const normalizeStoryBriefRepair = ({
   };
 };
 
+const OPTIONAL_FACT_FIELDS = [
+  "context",
+  "what_is_new",
+  "numbers",
+  "entities",
+  "impacts",
+  "risks",
+];
+
+export const pruneRejectedOptionalFacts = ({ storyBrief, failedPairs }) => {
+  const failedByFactId = new Map();
+  for (const pair of failedPairs || []) {
+    if (!pair?.fact_id) continue;
+    const existing = failedByFactId.get(pair.fact_id) || [];
+    failedByFactId.set(pair.fact_id, [...existing, pair]);
+  }
+
+  const pruned = {
+    ...storyBrief,
+    evidence_gaps: Array.isArray(storyBrief.evidence_gaps)
+      ? [...storyBrief.evidence_gaps]
+      : [],
+  };
+  const existingGapKeys = new Set(
+    pruned.evidence_gaps.map((gap) => `${gap.reason}\u0000${gap.text}`),
+  );
+
+  for (const field of OPTIONAL_FACT_FIELDS) {
+    const facts = Array.isArray(storyBrief[field]) ? storyBrief[field] : [];
+    pruned[field] = facts.filter((fact) => {
+      const rejectedPairs = failedByFactId.get(fact?.fact_id);
+      if (!rejectedPairs) return true;
+
+      const gap = {
+        text: String(fact.text || "").slice(0, 1200),
+        reason: "grounding_rejected",
+        related_chunk_ids: [
+          ...new Set(
+            rejectedPairs
+              .map((pair) => pair.content_chunk_id)
+              .filter((chunkId) => /^chunk_[1-9][0-9]*$/.test(chunkId || "")),
+          ),
+        ],
+      };
+      const gapKey = `${gap.reason}\u0000${gap.text}`;
+      if (gap.text && !existingGapKeys.has(gapKey)) {
+        pruned.evidence_gaps.push(gap);
+        existingGapKeys.add(gapKey);
+      }
+      return false;
+    });
+  }
+
+  return pruned;
+};
+
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const rawStoryBrief = readJson(options.storyBriefPath);
@@ -583,8 +639,12 @@ const main = async () => {
         initialStoryBrief,
         attempt,
       });
-      const grounded = normalizeStoryBriefGroundingCitations({
+      const pruned = pruneRejectedOptionalFacts({
         storyBrief: normalized,
+        failedPairs: error.failedPairs || [],
+      });
+      const grounded = normalizeStoryBriefGroundingCitations({
+        storyBrief: pruned,
         rankedStories,
         contentChunks,
       });

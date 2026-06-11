@@ -1038,14 +1038,14 @@ Top 1 Ranked Story
 
 ### 3. Script Critic Agent
 
-- [ ] Thiết kế schema `ScriptCritique` gồm hook quality, specificity,
+- [x] Thiết kế schema `ScriptCritique` gồm hook quality, specificity,
   grounding, clarity, repetition, pacing và citation coverage
-- [ ] Kiểm tra script có nói chung chung dù nguồn có chi tiết cụ thể hay không
-- [ ] Kiểm tra script có thêm claim, kết luận hoặc bối cảnh ngoài nguồn hay không
-- [ ] Kiểm tra cấu trúc bản tin nhanh kết hợp giải thích chuyên sâu
-- [ ] Tự động yêu cầu Script Writer sửa tối đa hai vòng khi chưa đạt tiêu chuẩn
-- [ ] Dừng vòng sửa và xuất cảnh báo nếu vẫn không đạt sau hai lần
-- [ ] Lưu raw critique và lịch sử sửa để debug
+- [x] Kiểm tra script có nói chung chung dù nguồn có chi tiết cụ thể hay không
+- [x] Kiểm tra script có thêm claim, kết luận hoặc bối cảnh ngoài nguồn hay không
+- [x] Kiểm tra cấu trúc bản tin nhanh kết hợp giải thích chuyên sâu
+- [x] Tự động yêu cầu Script Writer sửa tối đa hai vòng khi chưa đạt tiêu chuẩn
+- [x] Dừng vòng sửa và xuất cảnh báo nếu vẫn không đạt sau hai lần
+- [x] Lưu raw critique và lịch sử sửa để debug
 
 ### 4. Scene Planner Agent
 
