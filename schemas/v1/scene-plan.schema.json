@@ -29,7 +29,7 @@
         "$ref": "#/$defs/scene"
       },
       "minItems": 1,
-      "maxItems": 12
+      "maxItems": 22
     }
   },
   "required": [

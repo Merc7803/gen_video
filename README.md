@@ -1049,13 +1049,13 @@ Top 1 Ranked Story
 
 ### 4. Scene Planner Agent
 
-- [ ] Cập nhật `ScenePlan` để hỗ trợ video 90-120 giây
-- [ ] Lập kế hoạch từ 15-22 scene, mỗi scene mục tiêu khoảng 4-7 giây
-- [ ] Ánh xạ từng narrative beat trong script sang một hoặc nhiều scene
-- [ ] Giới hạn lượng narration, subtitle và on-screen text của từng scene
-- [ ] Tránh giữ một bố cục hoặc visual quá lâu gây đơn điệu
-- [ ] Bắt buộc scene có claim thực tế phải có source card phù hợp
-- [ ] Validate tổng thời lượng scene nằm trong khoảng 90-120 giây
+- [x] Cập nhật `ScenePlan` để hỗ trợ video 90-120 giây
+- [x] Lập kế hoạch từ 15-22 scene, mỗi scene mục tiêu khoảng 4-7 giây
+- [x] Ánh xạ từng narrative beat trong script sang một hoặc nhiều scene
+- [x] Giới hạn lượng narration, subtitle và on-screen text của từng scene
+- [x] Tránh giữ một bố cục hoặc visual quá lâu gây đơn điệu
+- [x] Bắt buộc scene có claim thực tế phải có source card phù hợp
+- [x] Validate tổng thời lượng scene nằm trong khoảng 90-120 giây
 
 ### 5. Visual Planner Agent
 

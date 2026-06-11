@@ -6,9 +6,12 @@ const DEFAULT_INPUT_PATH = "data/script-drafts/latest.json";
 const DEFAULT_OUTPUT_PATH = "data/scene-plans/latest.json";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
-const MIN_SCENE_DURATION_SEC = 3;
-const MAX_SCENE_DURATION_SEC = 5;
-const MAX_SCENES = 12;
+const MIN_SCENE_DURATION_SEC = 4;
+const MAX_SCENE_DURATION_SEC = 7;
+const MIN_TARGET_SCENES = 15;
+const MAX_SCENES = 22;
+const MIN_TARGET_DURATION_SEC = 90;
+const MAX_TARGET_DURATION_SEC = 120;
 const MAX_SUBTITLE_TEXT_LENGTH = 120;
 const MAX_ON_SCREEN_TEXT_ITEM_LENGTH = 60;
 const MAX_ON_SCREEN_TEXT_TOTAL_LENGTH = 120;
@@ -203,9 +206,12 @@ const buildPrompt = () =>
     "Every factual scene must reference only claims_ref values from the matching ScriptDraft section.",
     "Every factual scene that uses claims_ref must use the source card implied by that section citation.",
     "Split long narration into multiple micro-scenes. Each factual scene subtitle_text must be one sentence or one compact phrase copied exactly from the matching ScriptDraft section.",
-    "Aim for 3 to 5 seconds per scene. Keep subtitle_text under 120 characters.",
+    "Aim for a 90 to 120 second video with 15 to 22 scenes. Each scene should target 4 to 7 seconds.",
+    "Map each ScriptDraft narrative beat to one or more compact scenes; split dense beats into multiple micro-scenes.",
+    "Avoid keeping the same visual layout for too many consecutive scenes.",
+    "Keep subtitle_text under 120 characters.",
     "Keep every on_screen_text item under 60 characters and total on_screen_text per scene under 120 characters.",
-    `Return no more than ${MAX_SCENES} scenes including hook and outro.`,
+    `Return between ${MIN_TARGET_SCENES} and ${MAX_SCENES} scenes including hook and outro when the ScriptDraft has enough material.`,
     "Use Vietnamese with tone marks for on_screen_text and subtitle_text.",
     "Return strict JSON only, with a top-level scenes array or a ScenePlan object.",
   ].join(" ");
@@ -355,7 +361,7 @@ const validateSuggestions = (suggestions, {allowedClaims, sectionById, citationU
 
 const safeTargetDuration = (scriptDraft) => {
   const targetDurationSec = Number(scriptDraft.target_duration_sec);
-  return Number.isFinite(targetDurationSec) && targetDurationSec >= 30 ? targetDurationSec : 60;
+  return Number.isFinite(targetDurationSec) && targetDurationSec >= 30 ? targetDurationSec : MIN_TARGET_DURATION_SEC;
 };
 
 const sceneDurationFor = (targetDurationSec, sceneCount) =>
@@ -363,6 +369,73 @@ const sceneDurationFor = (targetDurationSec, sceneCount) =>
     MIN_SCENE_DURATION_SEC,
     Math.min(MAX_SCENE_DURATION_SEC, targetDurationSec / Math.max(sceneCount, 1)),
   );
+
+const sceneDurationTotal = (scenes) =>
+  Number(
+    (Array.isArray(scenes) ? scenes : []).reduce((total, scene) => total + Number(scene.end_sec - scene.start_sec || 0), 0).toFixed(3),
+  );
+
+const collectScenePlanWarnings = (scenePlan) => {
+  const scenes = Array.isArray(scenePlan.scenes) ? scenePlan.scenes : [];
+  const warnings = [];
+  const totalDurationSec = sceneDurationTotal(scenes);
+
+  if (scenes.length < MIN_TARGET_SCENES) {
+    warnings.push(`scene count below target: ${scenes.length}/${MIN_TARGET_SCENES}`);
+  }
+  if (scenes.length > MAX_SCENES) {
+    warnings.push(`scene count above target: ${scenes.length}/${MAX_SCENES}`);
+  }
+  if (totalDurationSec < MIN_TARGET_DURATION_SEC) {
+    warnings.push(`duration below target: ${totalDurationSec}s/${MIN_TARGET_DURATION_SEC}s`);
+  }
+  if (totalDurationSec > MAX_TARGET_DURATION_SEC) {
+    warnings.push(`duration above target: ${totalDurationSec}s/${MAX_TARGET_DURATION_SEC}s`);
+  }
+
+  for (const scene of scenes) {
+    const durationSec = Number(scene.end_sec - scene.start_sec || 0);
+    if (durationSec < MIN_SCENE_DURATION_SEC) {
+      warnings.push(`scene ${scene.scene_id} duration below target: ${durationSec.toFixed(3)}s`);
+    }
+    if (durationSec > MAX_SCENE_DURATION_SEC) {
+      warnings.push(`scene ${scene.scene_id} duration above target: ${durationSec.toFixed(3)}s`);
+    }
+
+    const subtitleLength = cleanText(scene.subtitle_text, 1000).length;
+    if (subtitleLength > MAX_SUBTITLE_TEXT_LENGTH) {
+      warnings.push(`scene ${scene.scene_id} subtitle length above target: ${subtitleLength}`);
+    }
+
+    const onScreenText = Array.isArray(scene.on_screen_text) ? scene.on_screen_text : [];
+    const onScreenTotal = onScreenText.reduce((total, item) => total + cleanText(item, 1000).length, 0);
+    if (onScreenTotal > MAX_ON_SCREEN_TEXT_TOTAL_LENGTH) {
+      warnings.push(`scene ${scene.scene_id} on-screen total above target: ${onScreenTotal}`);
+    }
+    if (Array.isArray(scene.claims_ref) && scene.claims_ref.length > 0 && !scene.source_card) {
+      warnings.push(`scene ${scene.scene_id} has factual claims but no source card`);
+    }
+  }
+
+  let currentVisualType = null;
+  let runLength = 0;
+  for (const scene of scenes) {
+    if (scene.visual_type === currentVisualType) {
+      runLength += 1;
+    } else {
+      if (currentVisualType && runLength >= 2) {
+        warnings.push(`layout run: ${currentVisualType} repeated ${runLength} scene(s)`);
+      }
+      currentVisualType = scene.visual_type;
+      runLength = 1;
+    }
+  }
+  if (currentVisualType && runLength >= 2) {
+    warnings.push(`layout run: ${currentVisualType} repeated ${runLength} scene(s)`);
+  }
+
+  return warnings;
+};
 
 const withSequentialTiming = (scenes, targetDurationSec) => {
   const durationSec = sceneDurationFor(targetDurationSec, scenes.length);
@@ -520,7 +593,7 @@ const buildScenePlan = (scriptDraft, llmValue) => {
 
   const scenePlan = {
     schema_version: "1",
-    scene_plan_id: "scene_plan_mvp_v3_latest",
+    scene_plan_id: "scene_plan_mvp_v4_latest",
     script_id: trimText(scriptDraft.script_id, "script_mvp_v3_latest", 120),
     video_format: VIDEO_FORMAT,
     scenes: withSequentialTiming(scenes, targetDurationSec),
@@ -538,12 +611,21 @@ const writeScenePlanPreview = (scenePlan, outputPath) => {
   const scenes = Array.isArray(scenePlan.scenes) ? scenePlan.scenes : [];
   const factualScenes = scenes.filter((scene) => Array.isArray(scene.claims_ref) && scene.claims_ref.length > 0);
   const factualScenesWithSourceCard = factualScenes.filter((scene) => scene.source_card);
+  const totalDurationSec = sceneDurationTotal(scenes);
+  const warnings = collectScenePlanWarnings(scenePlan);
   const lines = [
     "# ScenePlan Preview",
     "",
     `scene_plan_id: ${scenePlan.scene_plan_id}`,
     `script_id: ${scenePlan.script_id}`,
     `total scenes: ${scenes.length}`,
+    `total duration: ${totalDurationSec}s`,
+    `target scenes: ${MIN_TARGET_SCENES}-${MAX_SCENES}`,
+    `target duration: ${MIN_TARGET_DURATION_SEC}-${MAX_TARGET_DURATION_SEC}s`,
+    "",
+    "## MVP v4 Warnings",
+    "",
+    ...(warnings.length > 0 ? warnings.map((warning) => `- ${warning}`) : ["- none"]),
     "",
     "## Source Card Coverage",
     "",

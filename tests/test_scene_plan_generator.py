@@ -238,7 +238,7 @@ class ScenePlanGeneratorTests(unittest.TestCase):
             payload = json.loads(output_path.read_text(encoding="utf-8"))
 
         self.assert_valid_scene_plan(payload)
-        self.assertEqual("scene_plan_mvp_v3_latest", payload["scene_plan_id"])
+        self.assertEqual("scene_plan_mvp_v4_latest", payload["scene_plan_id"])
         self.assertEqual("script_mvp_latest", payload["script_id"])
         self.assertEqual(["hook_card", "article_source_card", "article_source_card", "outro_card"], [
             scene["visual_type"] for scene in payload["scenes"]
@@ -596,8 +596,8 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         )
         for scene in payload["scenes"]:
             duration = scene["end_sec"] - scene["start_sec"]
-            self.assertGreaterEqual(duration, 3)
-            self.assertLessEqual(duration, 5)
+            self.assertGreaterEqual(duration, 4)
+            self.assertLessEqual(duration, 7)
         self.assertEqual(["claim_1"], payload["scenes"][1]["claims_ref"])
         self.assertEqual(["claim_1"], payload["scenes"][2]["claims_ref"])
         self.assertEqual(["claim_1"], payload["scenes"][3]["claims_ref"])
@@ -842,6 +842,82 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         self.assertIn("with source card: 2", preview)
         self.assertIn("scene_2", preview)
         self.assertIn("subtitle length", preview)
+
+    def test_v4_llm_scene_planner_outputs_scene_plan_with_target_warnings(self) -> None:
+        package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+        script_draft = script_draft_fixture()
+        script_draft["target_duration_sec"] = 105
+        llm_response = {
+            "scenes": [
+                {
+                    "section_id": "hook",
+                    "subtitle_text": script_draft["hook"],
+                    "on_screen_text": ["Ban tin AI giong noi"],
+                },
+                {
+                    "section_id": "section_1",
+                    "subtitle_text": script_draft["sections"][0]["narration"],
+                    "on_screen_text": ["Speech AI"],
+                    "claims_ref": ["claim_1"],
+                },
+                {
+                    "section_id": "section_2",
+                    "subtitle_text": script_draft["sections"][1]["narration"],
+                    "on_screen_text": ["Conversational AI"],
+                    "claims_ref": ["claim_2"],
+                },
+                {
+                    "section_id": "outro",
+                    "subtitle_text": script_draft["closing"],
+                    "on_screen_text": ["Tom tat nhanh"],
+                },
+            ]
+        }
+
+        self.assertEqual(
+            "node scripts/generate-scene-plan-llm.mjs --preview-output data/scene-plans/preview.md",
+            package_json["scripts"]["mvp:v4:generate-scene-plan"],
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            script_path = Path(temp_dir) / "script-draft.json"
+            response_path = Path(temp_dir) / "llm-response.json"
+            output_path = Path(temp_dir) / "scene-plan.json"
+            preview_path = Path(temp_dir) / "preview.md"
+            script_path.write_text(json.dumps(script_draft), encoding="utf-8")
+            response_path.write_text(json.dumps(llm_response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                    "--preview-output",
+                    str(preview_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+            preview = preview_path.read_text(encoding="utf-8")
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual("scene_plan_mvp_v4_latest", payload["scene_plan_id"])
+        self.assertLess(len(payload["scenes"]), 15)
+        self.assertIn("## MVP v4 Warnings", preview)
+        self.assertIn("scene count below target", preview)
+        self.assertIn("duration below target", preview)
+        self.assertIn("layout run", preview)
 
 
 if __name__ == "__main__":

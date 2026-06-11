@@ -112,6 +112,20 @@ class ScenePlanSchemaTests(unittest.TestCase):
     def test_accepts_valid_mvp_scene_plan(self) -> None:
         self.assert_valid(valid_scene_plan())
 
+    def test_accepts_mvp_v4_scene_plan_with_up_to_twenty_two_scenes(self) -> None:
+        payload = valid_scene_plan()
+        base_scene = deepcopy(payload["scenes"][1])
+        payload["scenes"] = []
+
+        for index in range(22):
+            scene = deepcopy(base_scene)
+            scene["scene_id"] = f"scene_{index + 1}"
+            scene["start_sec"] = index * 5
+            scene["end_sec"] = (index + 1) * 5
+            payload["scenes"].append(scene)
+
+        self.assert_valid(payload)
+
     def test_rejects_wrong_video_format(self) -> None:
         invalid_values = {
             "aspect_ratio": "16:9",
