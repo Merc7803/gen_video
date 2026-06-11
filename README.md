@@ -1059,14 +1059,14 @@ Top 1 Ranked Story
 
 ### 5. Visual Planner Agent
 
-- [ ] Thiết kế schema `VisualPlan` cho từng scene gồm visual intent, asset type,
+- [x] Thiết kế schema `VisualPlan` cho từng scene gồm visual intent, asset type,
   search query, source requirements, fallback strategy và license metadata
-- [ ] Đề xuất visual phù hợp từ ảnh bài viết, screenshot sản phẩm, logo, stock
+- [x] Đề xuất visual phù hợp từ ảnh bài viết, screenshot sản phẩm, logo, stock
   footage, biểu đồ, typography và motion graphic
-- [ ] Ưu tiên visual giúp giải thích nội dung thay vì chỉ mang tính trang trí
-- [ ] Không đề xuất visual tạo cảm giác như bằng chứng nếu nguồn không xác nhận
-- [ ] Giới hạn số scene liên tiếp dùng cùng một loại visual
-- [ ] Lưu output vào `data/visual-plans/latest.json`
+- [x] Ưu tiên visual giúp giải thích nội dung thay vì chỉ mang tính trang trí
+- [x] Không đề xuất visual tạo cảm giác như bằng chứng nếu nguồn không xác nhận
+- [x] Giới hạn số scene liên tiếp dùng cùng một loại visual
+- [x] Lưu output vào `data/visual-plans/latest.json`
 
 ### 6. Asset Collector
 

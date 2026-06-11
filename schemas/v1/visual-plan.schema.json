@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:visual-plan",
+  "title": "VisualPlan v1",
+  "description": "MVP v4 visual planning artifact mapped to ScenePlan scenes.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1",
+      "description": "Major schema version for this payload."
+    },
+    "visual_plan_id": {
+      "type": "string",
+      "description": "Stable identifier for this visual plan.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "scene_plan_id": {
+      "type": "string",
+      "description": "ScenePlan identifier used to create this visual plan.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "scenes": {
+      "type": "array",
+      "description": "Visual guidance for each ScenePlan scene.",
+      "items": {
+        "$ref": "#/$defs/visual_scene"
+      },
+      "minItems": 1,
+      "maxItems": 22
+    },
+    "warnings": {
+      "type": "array",
+      "description": "Non-blocking warnings for manual review.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "visual_plan_id",
+    "scene_plan_id",
+    "scenes",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "visual_scene": {
+      "type": "object",
+      "properties": {
+        "scene_id": {
+          "type": "string",
+          "description": "ScenePlan scene identifier represented by this visual instruction.",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "visual_intent": {
+          "type": "string",
+          "description": "Why this visual helps explain the scene.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "asset_type": {
+          "type": "string",
+          "description": "Preferred visual asset category.",
+          "enum": [
+            "article_image",
+            "product_screenshot",
+            "logo",
+            "stock_footage",
+            "chart",
+            "typography",
+            "motion_graphic"
+          ]
+        },
+        "search_query": {
+          "type": "string",
+          "description": "Search or lookup query for the later Asset Collector.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "source_requirements": {
+          "$ref": "#/$defs/source_requirements"
+        },
+        "fallback_strategy": {
+          "type": "string",
+          "description": "Safe fallback if the preferred asset cannot be collected.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "license_metadata": {
+          "$ref": "#/$defs/license_metadata"
+        },
+        "warnings": {
+          "type": "array",
+          "description": "Scene-level non-blocking warnings.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      },
+      "required": [
+        "scene_id",
+        "visual_intent",
+        "asset_type",
+        "search_query",
+        "source_requirements",
+        "fallback_strategy",
+        "license_metadata",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "source_requirements": {
+      "type": "object",
+      "properties": {
+        "must_be_from_article": {
+          "type": "boolean"
+        },
+        "allowed_sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "article",
+              "official_site",
+              "company_site",
+              "stock",
+              "generated_typography"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "avoid_misleading_evidence": {
+          "type": "boolean"
+        },
+        "requires_source_confirmation": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "must_be_from_article",
+        "allowed_sources",
+        "avoid_misleading_evidence",
+        "requires_source_confirmation"
+      ],
+      "additionalProperties": false
+    },
+    "license_metadata": {
+      "type": "object",
+      "properties": {
+        "license_status": {
+          "type": "string",
+          "enum": [
+            "unknown_until_asset_collector",
+            "needs_verification",
+            "generated_no_external_asset",
+            "official_source_required"
+          ]
+        },
+        "requires_attribution": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": ["license_status", "requires_attribution", "notes"],
+      "additionalProperties": false
+    }
+  }
+}
