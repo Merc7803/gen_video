@@ -1007,7 +1007,7 @@ Top 1 Ranked Story
 -> Script Critic
 -> Scene Planner
 -> Visual Planner
--> Asset Collector
+-> AI Asset Generator
 -> Content Review
 -> Voice / Subtitle
 -> Render
@@ -1068,21 +1068,36 @@ Top 1 Ranked Story
 - [x] Giới hạn số scene liên tiếp dùng cùng một loại visual
 - [x] Lưu output vào `data/visual-plans/latest.json`
 
-### 6. Asset Collector
+### 6. AI Asset Generator
 
-- [ ] Chỉ tự động tải asset từ danh sách nguồn được phép sử dụng
-- [ ] Lưu URL nguồn, giấy phép, tác giả và thời điểm tải của từng asset
-- [ ] Liên kết asset với scene và visual intent tương ứng
-- [ ] Validate định dạng, kích thước, tỷ lệ khung hình và khả năng đọc asset
-- [ ] Fallback sang typography, biểu đồ hoặc motion graphic khi thiếu asset
-- [ ] Không làm pipeline thất bại chỉ vì thiếu visual phụ
-- [ ] Tạo manifest tại `data/assets/latest-manifest.json`
+- [x] Thiết kế interface `ImageGenerationProvider`; dùng OpenAI làm provider mặc
+  định cho MVP và cho phép thay provider sau này
+- [x] Tạo một ảnh minh họa editorial/công nghệ riêng cho mỗi scene từ
+  `VisualPlan`
+- [x] Xây dựng prompt an toàn, không tái tạo khuôn mặt người thật, logo hoặc giao
+  diện sản phẩm giả và không làm ảnh AI trông như bằng chứng sự kiện thật
+- [x] Tạo tối đa 3 ảnh song song, retry tối đa 2 lần cho mỗi ảnh và làm sạch prompt
+  để thử lại một lần khi provider từ chối
+- [x] Liên kết asset với `scene_id`, `visual_intent`, prompt, provider và model
+  tương ứng
+- [x] Validate định dạng, kích thước, tỷ lệ khung hình, dung lượng và khả năng đọc
+  asset; giữ nguyên tỷ lệ để Render Agent tự bố trí
+- [x] Cache asset theo prompt hash, lưu asset theo từng run và dọn cache không còn
+  được tham chiếu sau 30 ngày
+- [x] Sinh file SVG/PNG fallback bằng code với typography, biểu đồ hoặc motion
+  graphic khi tạo ảnh AI thất bại
+- [x] Không làm pipeline thất bại chỉ vì thiếu visual phụ; luôn ghi warning và tiếp
+  tục xử lý các scene khác
+- [x] Theo dõi request, retry, latency và chi phí ước tính; tiếp tục tạo đủ ảnh khi
+  vượt ngân sách dự kiến nhưng phải ghi cảnh báo
+- [x] Tạo manifest tại `data/assets/latest-manifest.json`, đánh dấu rõ asset
+  AI-generated, trạng thái validation, cache và fallback
 
 ### 7. Content Review
 
 - [ ] Tạo preview gồm Story Brief, script, scene plan, visual plan và citations
-- [ ] Hiển thị cảnh báo cho claim thiếu citation, visual thiếu nguồn và scene
-  có quá nhiều nội dung
+- [ ] Hiển thị cảnh báo cho claim thiếu citation, visual AI thiếu validation hoặc
+  fallback và scene có quá nhiều nội dung
 - [ ] Cho phép duyệt hoặc từ chối kế hoạch trước khi tạo voice và render cuối
 - [ ] Lưu trạng thái review cùng người duyệt, thời gian và ghi chú
 - [ ] Chỉ cho pipeline tiếp tục khi preview được duyệt
@@ -1099,7 +1114,8 @@ Top 1 Ranked Story
 ### 9. Render Agent
 
 - [ ] Render đầy đủ 15-22 scene từ `ScenePlan` và `VisualPlan` đã duyệt
-- [ ] Hỗ trợ ảnh bài viết, screenshot, stock asset, biểu đồ, typography và motion graphic
+- [ ] Đọc asset manifest và hỗ trợ ảnh AI-generated, SVG/PNG fallback, biểu đồ,
+  typography và motion graphic
 - [ ] Hiển thị source card rõ ràng nhưng không che nội dung chính
 - [ ] Thêm chuyển cảnh và chuyển động vừa đủ để giữ nhịp xem
 - [ ] Xuất MP4, SRT, thumbnail, metadata JSON và asset manifest
@@ -1112,7 +1128,8 @@ Top 1 Ranked Story
   pacing, visual variety và citation coverage
 - [ ] Kiểm tra thời lượng video cuối nằm trong khoảng 90-120 giây
 - [ ] Kiểm tra audio, subtitle, scene timing và visual có đồng bộ hay không
-- [ ] Kiểm tra visual asset có nguồn và license metadata hợp lệ
+- [ ] Kiểm tra visual asset có manifest, trạng thái validation và nhãn AI-generated
+  hợp lệ
 - [ ] Kiểm tra source card xuất hiện đúng ở scene có claim thực tế
 - [ ] Fail pipeline nếu có claim không có citation hoặc asset không rõ nguồn
 - [ ] Lưu QA report vào `data/qa-reports/latest.json`
@@ -1135,7 +1152,8 @@ Top 1 Ranked Story
 - Video dài 90-120 giây, gồm 15-22 scene có nhịp dựng cân bằng.
 - Script kết hợp bản tin nhanh và giải thích chuyên sâu, không nói chung chung.
 - Mọi claim thực tế đều có citation hợp lệ từ bài viết gốc.
-- Visual đa dạng, có ích cho việc giải thích và có nguồn sử dụng rõ ràng.
+- Visual AI-generated đa dạng, có ích cho việc giải thích, không gây hiểu nhầm là
+  bằng chứng thật và có manifest rõ ràng.
 - Script Critic tự sửa tối đa hai lần trước khi yêu cầu review thủ công.
 - Người dùng duyệt được toàn bộ nội dung và visual trước khi render cuối.
 - Video cuối có voice, subtitle, source card, asset manifest và QA report.
@@ -1146,7 +1164,7 @@ Top 1 Ranked Story
 - Chọn phong cách kết hợp bản tin nhanh và giải thích chuyên sâu.
 - Mục tiêu thời lượng video là 90-120 giây.
 - Chọn nhịp dựng cân bằng với 15-22 scene, mỗi scene khoảng 4-7 giây.
-- Visual Planner tự động lập kế hoạch và Asset Collector chỉ tải từ nguồn được
-  phép; khi thiếu asset sẽ fallback sang visual tự tạo.
+- Visual Planner tự động lập kế hoạch và AI Asset Generator tạo một ảnh editorial
+  riêng cho mỗi scene; khi tạo ảnh thất bại sẽ fallback sang SVG/PNG sinh bằng code.
 - Script Critic và QA được tự sửa tối đa hai vòng, sau đó bắt buộc review thủ
   công trước khi tạo voice và render cuối.

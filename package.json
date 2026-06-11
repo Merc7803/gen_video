@@ -20,6 +20,7 @@
     "mvp:v3:generate-scene-plan": "node scripts/generate-scene-plan-llm.mjs --preview-output data/scene-plans/preview.md",
     "mvp:v4:generate-scene-plan": "node scripts/generate-scene-plan-llm.mjs --preview-output data/scene-plans/preview.md",
     "mvp:v4:generate-visual-plan": "node scripts/generate-visual-plan-llm.mjs",
+    "mvp:v4:generate-assets": "node scripts/generate-ai-assets.mjs",
     "mvp:align-scene-plan-timing": "node scripts/align-scene-plan-to-srt.mjs",
     "mvp:generate-voice-text": "venv\\Scripts\\python.exe -m pipelines.voice.script_draft_text --pronunciation-dictionary config/pronunciation.json",
     "mvp:generate-voice": "venv\\Scripts\\python.exe -m pipelines.voice.edge_tts --text-file data/voice-renders/latest.txt --output data/voice-renders/latest.mp3 --srt-output data/voice-renders/latest.srt --rate +0%",
@@ -41,7 +42,8 @@
     "ajv-formats": "^3.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "remotion": "^4.0.0"
+    "remotion": "^4.0.0",
+    "sharp": "^0.35.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

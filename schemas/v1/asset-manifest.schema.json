@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:asset-manifest",
+  "title": "AI Asset Manifest v1",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "1" },
+    "run_id": { "type": "string", "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$" },
+    "visual_plan_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "summary": { "$ref": "#/$defs/summary" },
+    "assets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/asset" },
+      "minItems": 1,
+      "maxItems": 22
+    }
+  },
+  "required": [
+    "schema_version",
+    "run_id",
+    "visual_plan_id",
+    "provider",
+    "summary",
+    "assets"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "non_negative_integer": { "type": "integer", "minimum": 0 },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "total_scenes": { "$ref": "#/$defs/non_negative_integer" },
+        "generated": { "$ref": "#/$defs/non_negative_integer" },
+        "cached": { "$ref": "#/$defs/non_negative_integer" },
+        "fallback": { "$ref": "#/$defs/non_negative_integer" },
+        "failed": { "$ref": "#/$defs/non_negative_integer" },
+        "request_count": { "$ref": "#/$defs/non_negative_integer" },
+        "retry_count": { "$ref": "#/$defs/non_negative_integer" },
+        "estimated_cost_usd": { "type": "number", "minimum": 0 },
+        "budget_limit_usd": { "type": "number", "minimum": 0 },
+        "budget_safety_margin": { "type": "number", "minimum": 0 },
+        "estimated_spent_usd": { "type": "number", "minimum": 0 },
+        "fallback_due_to_budget": { "$ref": "#/$defs/non_negative_integer" },
+        "image_pricing_source": {
+          "enum": ["override", "model_table", "unknown"]
+        },
+        "vision_pricing_source": {
+          "enum": ["override", "model_table", "unknown"]
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      },
+      "required": [
+        "total_scenes",
+        "generated",
+        "cached",
+        "fallback",
+        "failed",
+        "request_count",
+        "retry_count",
+        "estimated_cost_usd",
+        "budget_limit_usd",
+        "budget_safety_margin",
+        "estimated_spent_usd",
+        "fallback_due_to_budget",
+        "image_pricing_source",
+        "vision_pricing_source",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" },
+        "errors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      },
+      "required": ["ok", "errors"],
+      "additionalProperties": false
+    },
+    "decode_validation": {
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" },
+        "format": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 },
+        "errors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      },
+      "required": ["ok", "format", "width", "height", "errors"],
+      "additionalProperties": false
+    },
+    "vision_review": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": ["approved", "rejected", "unavailable", "not_required"]
+        },
+        "attempts": { "$ref": "#/$defs/non_negative_integer" },
+        "flags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "maxItems": 20
+        },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+      },
+      "required": ["status", "attempts", "flags", "reason"],
+      "additionalProperties": false
+    },
+    "attempt_history_item": {
+      "type": "object",
+      "properties": {
+        "attempt": { "$ref": "#/$defs/non_negative_integer" },
+        "stage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "error": { "type": "string", "minLength": 1, "maxLength": 500 }
+      },
+      "required": ["attempt", "stage", "status"],
+      "additionalProperties": false
+    },
+    "asset": {
+      "type": "object",
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "scene_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+        },
+        "visual_intent": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "enum": ["generated", "cached", "fallback", "failed"] },
+        "generation_method": {
+          "enum": ["ai_image", "cache", "code_fallback", "none"]
+        },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "sanitized_prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "prompt_hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "local_path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "cache_path": { "type": ["string", "null"], "maxLength": 1000 },
+        "format": { "enum": ["png", "jpeg", "webp", "svg"] },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "aspect_ratio": { "type": "number", "exclusiveMinimum": 0 },
+        "size_bytes": { "type": "integer", "minimum": 1 },
+        "checksum_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "retry_count": { "$ref": "#/$defs/non_negative_integer" },
+        "latency_ms": { "$ref": "#/$defs/non_negative_integer" },
+        "estimated_cost_usd": { "type": "number", "minimum": 0 },
+        "ai_generated": { "type": "boolean" },
+        "validation": { "$ref": "#/$defs/validation" },
+        "decode_validation": { "$ref": "#/$defs/decode_validation" },
+        "vision_review": { "$ref": "#/$defs/vision_review" },
+        "budget_status": {
+          "enum": ["charged", "not_charged", "exhausted"]
+        },
+        "attempt_history": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/attempt_history_item" },
+          "maxItems": 50
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      },
+      "required": [
+        "asset_id",
+        "scene_id",
+        "visual_intent",
+        "status",
+        "generation_method",
+        "provider",
+        "model",
+        "prompt",
+        "sanitized_prompt",
+        "prompt_hash",
+        "local_path",
+        "cache_path",
+        "format",
+        "width",
+        "height",
+        "aspect_ratio",
+        "size_bytes",
+        "checksum_sha256",
+        "created_at",
+        "retry_count",
+        "latency_ms",
+        "estimated_cost_usd",
+        "ai_generated",
+        "validation",
+        "decode_validation",
+        "vision_review",
+        "budget_status",
+        "attempt_history",
+        "warnings"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
