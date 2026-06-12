@@ -14,6 +14,11 @@
       "description": "Stable identifier for the script draft.",
       "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
     },
+    "narrative_outline_id": {
+      "type": "string",
+      "description": "NarrativeOutline identifier used to structure this professional script.",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
     "language": {
       "type": "string",
       "description": "Narration language for the MVP script.",
@@ -30,6 +35,12 @@
       "description": "Short opening narration.",
       "minLength": 1,
       "maxLength": 280
+    },
+    "continuous_narration": {
+      "type": "string",
+      "description": "Full continuous narration before it is split into complete-idea sections.",
+      "minLength": 1,
+      "maxLength": 20000
     },
     "sections": {
       "type": "array",
@@ -63,6 +74,20 @@
         "$ref": "#/$defs/claimMapping"
       },
       "minItems": 1
+    },
+    "manual_review_required": {
+      "type": "boolean",
+      "description": "Whether the final professional evaluation requires human review."
+    },
+    "manual_review_reasons": {
+      "type": "array",
+      "description": "Reasons the final professional evaluation requires human review.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "uniqueItems": true
     }
   },
   "required": [

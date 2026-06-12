@@ -253,6 +253,32 @@ class GroundingValidatorTests(unittest.TestCase):
         self.assertEqual(1, gate.returncode)
         self.assertIn("schema", gate.stderr.lower())
 
+    def test_grounding_report_schema_allows_final_local_repair_attempt(self) -> None:
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {validateGroundingReportSchema} from './scripts/lib/grounding-validation.mjs';"
+                    "const report={schema_version:1,grounding_report_id:'grounding-story',story_brief_id:'story',"
+                    "story_brief_hash:'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',"
+                    "source_article_hash:'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',status:'valid',"
+                    "attempt:3,batch_size:1,results:[{fact_id:'fact_1',citation_id:'citation_1',"
+                    "decision:'supported',confidence:0.9,reason:'supported'}],"
+                    "validation:{schema_valid:true,references_valid:true,all_pairs_supported:true}};"
+                    "validateGroundingReportSchema(report); console.log('ok');"
+                ),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("ok", result.stdout.strip())
+
     def test_validator_rejects_more_than_fifty_pairs_before_critic(self) -> None:
         brief = story_brief_payload()
         brief["important_details"] = [
@@ -361,7 +387,10 @@ class GroundingValidatorTests(unittest.TestCase):
                 check=False,
                 capture_output=True,
                 text=True,
-                env={key: value for key, value in os.environ.items() if key != "OPENAI_API_KEY"},
+                env={
+                    **{key: value for key, value in os.environ.items() if key != "OPENAI_API_KEY"},
+                    "DISABLE_DOTENV": "1",
+                },
             )
 
         self.assertEqual(1, result.returncode)
@@ -393,6 +422,35 @@ class GroundingValidatorTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(
             {"validations": 3, "repairs": 2, "value": {"repairs": 2}},
+            json.loads(result.stdout),
+        )
+
+    def test_repair_loop_can_run_final_local_repair_when_enabled(self) -> None:
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {runWithGroundingRepairs} from './scripts/validate-story-brief-grounding-llm.mjs';"
+                    "let validations=0; let finalRepair=false;"
+                    "const value=await runWithGroundingRepairs("
+                    " async (brief)=>{validations+=1;if(!brief.fixed){const error=new Error('unsupported optional');"
+                    " error.repairable=true;throw error;}return brief;},"
+                    " async (brief,error,attempt,context)=>{finalRepair=context?.final===true;return {...brief,fixed:true};},"
+                    " {value:{fixed:false},maxRepairs:0,allowFinalRepair:true});"
+                    "console.log(JSON.stringify({validations,finalRepair,value}));"
+                ),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            {"validations": 2, "finalRepair": True, "value": {"fixed": True}},
             json.loads(result.stdout),
         )
 
@@ -470,6 +528,86 @@ class GroundingValidatorTests(unittest.TestCase):
         self.assertTrue(payload["important_details"])
         self.assertEqual("grounding_rejected", payload["evidence_gaps"][-1]["reason"])
         self.assertEqual(["chunk_1"], payload["evidence_gaps"][-1]["related_chunk_ids"])
+
+    def test_prune_rejected_important_detail_keeps_schema_safe_fallback(self) -> None:
+        brief = story_brief_payload()
+        brief["important_details"] = [
+            {
+                "fact_id": "detail_weak",
+                "text": "This weak detail should become an evidence gap.",
+                "evidence_type": "supported_interpretation",
+                "citations": ["detail_weak_citation"],
+                "confidence": 0.7,
+            }
+        ]
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {pruneRejectedOptionalFacts} from "
+                    "'./scripts/validate-story-brief-grounding-llm.mjs';"
+                    f"const storyBrief={json.dumps(brief)};"
+                    "const pruned=pruneRejectedOptionalFacts({storyBrief,failedPairs:[{"
+                    "fact_id:'detail_weak',content_chunk_id:'chunk_1'"
+                    "}]});"
+                    "console.log(JSON.stringify({"
+                    "important_details:pruned.important_details,"
+                    "evidence_gaps:pruned.evidence_gaps"
+                    "}));"
+                ),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual("detail_from_main_event", payload["important_details"][0]["fact_id"])
+        self.assertEqual("grounding_rejected", payload["evidence_gaps"][-1]["reason"])
+        self.assertIn("weak detail", payload["evidence_gaps"][-1]["text"])
+
+    def test_local_optional_fact_repair_prunes_without_llm(self) -> None:
+        brief = story_brief_payload()
+        brief["impacts"] = [
+            {
+                "fact_id": "impact_1",
+                "text": "This weak impact should not block the pipeline.",
+                "evidence_type": "supported_interpretation",
+                "citations": ["impact_1_citation"],
+                "confidence": 0.7,
+            }
+        ]
+        result = subprocess.run(
+            [
+                "node",
+                "--input-type=module",
+                "-e",
+                (
+                    "import {repairRejectedOptionalFactsLocally} from "
+                    "'./scripts/validate-story-brief-grounding-llm.mjs';"
+                    f"const storyBrief={json.dumps(brief)};"
+                    f"const rankedStories={json.dumps(ranked_story_payload())};"
+                    "const contentChunks=[{content_chunk_id:'chunk_1',text:rankedStories.stories[0].content_text}];"
+                    "const repaired=repairRejectedOptionalFactsLocally({storyBrief,rankedStories,contentChunks,failedPairs:[{"
+                    "fact_id:'impact_1',content_chunk_id:'chunk_1'"
+                    "}]});"
+                    "console.log(JSON.stringify({impacts:repaired.impacts,evidence_gaps:repaired.evidence_gaps}));"
+                ),
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual([], payload["impacts"])
+        self.assertEqual("grounding_rejected", payload["evidence_gaps"][-1]["reason"])
 
     def test_grounding_citation_normalizer_uses_fact_specific_evidence(self) -> None:
         brief = story_brief_payload(

@@ -1,5 +1,6 @@
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
+import "./lib/load-env.mjs";
 import {recordLlmRunManifest, writeLlmRunArtifact} from "./lib/llm-run-store.mjs";
 
 const DEFAULT_INPUT_PATH = "data/scene-plans/latest.json";

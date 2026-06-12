@@ -598,6 +598,54 @@ class StoryBriefGeneratorTests(unittest.TestCase):
             any("deployment readiness" in gap["text"] for gap in payload["evidence_gaps"])
         )
 
+    def test_moves_string_risks_to_evidence_gaps(self) -> None:
+        response = valid_story_brief_response()
+        response["risks"] = [
+            "The article does not prove deployment readiness.",
+            "Independent benchmarks are not included.",
+        ]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            ranked_path = temp / "ranked.json"
+            response_path = temp / "response.json"
+            output_path = temp / "story-brief.json"
+            ranked_path.write_text(json.dumps(ranked_story_payload()), encoding="utf-8")
+            response_path.write_text(json.dumps(response), encoding="utf-8")
+
+            result = subprocess.run(
+                [
+                    "node",
+                    str(GENERATOR_PATH),
+                    "--input",
+                    str(ranked_path),
+                    "--output",
+                    str(output_path),
+                    "--response-file",
+                    str(response_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+            schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+            errors = list(
+                Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(payload)
+            )
+
+        self.assertEqual([], errors)
+        self.assertEqual([], payload["risks"])
+        self.assertTrue(
+            any("deployment readiness" in gap["text"] for gap in payload["evidence_gaps"])
+        )
+        self.assertTrue(
+            any("Independent benchmarks" in gap["text"] for gap in payload["evidence_gaps"])
+        )
+
     def test_uses_cited_main_event_when_all_important_details_are_uncited(self) -> None:
         response = valid_story_brief_response()
         response["important_details"] = [
@@ -737,13 +785,10 @@ class StoryBriefGeneratorTests(unittest.TestCase):
 
     def test_script_writer_v4_rejects_unvalidated_story_brief(self) -> None:
         package_json = json.loads((PROJECT_ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            (
-                "node scripts/generate-script-draft-llm.mjs --story-brief data/story-briefs/latest.json "
-                "--grounding-report data/grounding-reports/latest.json"
-            ),
-            package_json["scripts"]["mvp:v4:generate-script"],
-        )
+        generate_script_command = package_json["scripts"]["mvp:v4:generate-script"]
+        self.assertIn("--story-brief data/story-briefs/latest.json", generate_script_command)
+        self.assertIn("--grounding-report data/grounding-reports/latest.json", generate_script_command)
+        self.assertIn("--narrative-outline data/narrative-outlines/latest.json", generate_script_command)
         story_brief = valid_story_brief_response()
         story_brief["validation"] = {"status": "failed", "retry_count": 2}
 

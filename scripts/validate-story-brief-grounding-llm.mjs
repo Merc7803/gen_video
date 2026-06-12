@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import "./lib/load-env.mjs";
 import {
   assertGroundingReport,
   contentHash,
@@ -337,15 +338,20 @@ const callStoryBriefRepair = async ({
 export const runWithGroundingRepairs = async (
   validate,
   repair,
-  { value, maxRepairs = MAX_REPAIRS } = {},
+  { value, maxRepairs = MAX_REPAIRS, allowFinalRepair = false } = {},
 ) => {
   let current = value;
-  for (let attempt = 0; attempt <= maxRepairs; attempt += 1) {
+  const maxAttempts = maxRepairs + (allowFinalRepair ? 1 : 0);
+  for (let attempt = 0; attempt <= maxAttempts; attempt += 1) {
     try {
       return await validate(current, attempt);
     } catch (error) {
-      if (!error?.repairable || attempt === maxRepairs) throw error;
-      current = await repair(current, error, attempt + 1);
+      if (!error?.repairable) throw error;
+      if (attempt === maxRepairs && !allowFinalRepair) throw error;
+      if (attempt > maxRepairs) throw error;
+      current = await repair(current, error, attempt + 1, {
+        final: attempt === maxRepairs,
+      });
     }
   }
   throw new Error("Grounding repair loop exhausted");
@@ -470,6 +476,7 @@ export const normalizeStoryBriefRepair = ({
 const OPTIONAL_FACT_FIELDS = [
   "context",
   "what_is_new",
+  "important_details",
   "numbers",
   "entities",
   "impacts",
@@ -519,8 +526,41 @@ export const pruneRejectedOptionalFacts = ({ storyBrief, failedPairs }) => {
       return false;
     });
   }
+  if (pruned.important_details.length === 0 && storyBrief.main_event) {
+    pruned.important_details = [
+      {
+        ...storyBrief.main_event,
+        fact_id: "detail_from_main_event",
+      },
+    ];
+  }
 
   return pruned;
+};
+
+export const repairRejectedOptionalFactsLocally = ({
+  storyBrief,
+  rankedStories,
+  contentChunks,
+  failedPairs,
+}) => {
+  const prunableFactIds = new Set(
+    OPTIONAL_FACT_FIELDS.flatMap((field) =>
+      Array.isArray(storyBrief[field])
+        ? storyBrief[field].map((fact) => fact?.fact_id).filter(Boolean)
+        : [],
+    ),
+  );
+  if ((failedPairs || []).some((pair) => !prunableFactIds.has(pair?.fact_id))) {
+    return null;
+  }
+  const pruned = pruneRejectedOptionalFacts({ storyBrief, failedPairs });
+  if (contentHash(pruned) === contentHash(storyBrief)) return null;
+  return normalizeStoryBriefGroundingCitations({
+    storyBrief: pruned,
+    rankedStories,
+    contentChunks,
+  });
 };
 
 const main = async () => {
@@ -622,8 +662,36 @@ const main = async () => {
       }
       return { storyBrief, results, attempt };
     },
-    async (storyBrief, error, attempt) => {
+    async (storyBrief, error, attempt, context = {}) => {
       const startedAt = performance.now();
+      const locallyRepaired = repairRejectedOptionalFactsLocally({
+        storyBrief,
+        rankedStories,
+        contentChunks,
+        failedPairs: error.failedPairs || [],
+      });
+      if (locallyRepaired) {
+        validateStoryBriefSchema(locallyRepaired);
+        const artifactPath = writeLlmRunArtifact({
+          root: options.llmRunRoot,
+          runId,
+          agent: "grounding_validator_repair",
+          itemId: `local-repair-${attempt}`,
+          model: "local-prune",
+          promptInput: {
+            story_brief_id: storyBrief.story_brief_id,
+            validation_error: error.message,
+          },
+          rawResponse: {},
+          normalizedOutput: locallyRepaired,
+          validation: { ok: true, errors: [] },
+          latencyMs: Math.round(performance.now() - startedAt),
+          usage: {},
+        });
+        recordLlmRunManifest({ database: options.database, artifactPath });
+        return locallyRepaired;
+      }
+      if (context.final) throw error;
       const repaired = await withTimeout(
         callStoryBriefRepair({
           model: options.model,
@@ -668,7 +736,11 @@ const main = async () => {
       recordLlmRunManifest({ database: options.database, artifactPath });
       return grounded;
     },
-    { value: initialStoryBrief, maxRepairs: responseFixture ? 0 : MAX_REPAIRS },
+    {
+      value: initialStoryBrief,
+      maxRepairs: responseFixture ? 0 : MAX_REPAIRS,
+      allowFinalRepair: !responseFixture,
+    },
   );
 
   const report = createGroundingReport({

@@ -3,8 +3,8 @@ import {spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
 
 const DEFAULT_VIDEO_PATH = "data/renders/daily-tech-news-short/daily-tech-news-short.mp4";
-const MIN_DURATION_SECONDS = 60;
-const MAX_DURATION_SECONDS = 90;
+const MIN_DURATION_SECONDS = 90;
+const MAX_DURATION_SECONDS = 120;
 const REMOTION_FFPROBE_PATH = path.resolve(
   "node_modules/@remotion/compositor-win32-x64-msvc/ffprobe.exe",
 );

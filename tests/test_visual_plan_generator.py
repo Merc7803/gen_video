@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -210,6 +211,84 @@ class VisualPlanGeneratorTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("scene_from_nowhere", result.stderr)
         self.assertIn("not present in ScenePlan input", result.stderr)
+
+    def test_llm_visual_planner_loads_openai_key_from_dotenv(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-visual-plan-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            input_path = temp_path / "scene-plan.json"
+            output_path = temp_path / "visual-plan.json"
+            stub_path = temp_path / "fetch-stub.mjs"
+            input_path.write_text(json.dumps(scene_plan_fixture()), encoding="utf-8")
+            (temp_path / ".env").write_text(f"{'OPENAI'}_API_KEY=test\n", encoding="utf-8")
+            stub_path.write_text(
+                """
+globalThis.fetch = async (_url, options) => {
+  const auth = options?.headers?.Authorization || "";
+  if (auth !== "Bearer test") {
+    return {
+      ok: false,
+      status: 401,
+      text: async () => `unexpected authorization header: ${auth}`,
+    };
+  }
+
+  return {
+    ok: true,
+    json: async () => ({
+      output_text: JSON.stringify({
+        scenes: [
+          {
+            scene_id: "scene_1",
+            visual_intent: "Mo dau bang typography ve AI voice.",
+            asset_type: "typography",
+          },
+          {
+            scene_id: "scene_2",
+            visual_intent: "Minh hoa nen tang voice agent bang motion graphic.",
+            asset_type: "motion_graphic",
+          },
+          {
+            scene_id: "scene_3",
+            visual_intent: "Minh hoa do tre thap bang bieu do don gian.",
+            asset_type: "chart",
+          },
+        ],
+      }),
+      usage: {},
+    }),
+  };
+};
+""",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.pop("OPENAI_API_KEY", None)
+
+            result = subprocess.run(
+                [
+                    "node",
+                    "--import",
+                    stub_path.as_uri(),
+                    str(generator_script),
+                    "--input",
+                    str(input_path),
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=temp_path,
+                env=env,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_visual_plan(payload)
+        self.assertEqual("visual_plan_mvp_v4_latest", payload["visual_plan_id"])
 
 
 if __name__ == "__main__":

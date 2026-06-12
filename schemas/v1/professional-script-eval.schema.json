@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gen-video:schemas:v1:professional-script-eval",
+  "title": "ProfessionalScriptEval v1",
+  "type": "object",
+  "properties": {
+    "schema_version": { "const": "1" },
+    "eval_id": { "type": "string", "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$" },
+    "script_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:[_-][a-z0-9]+)*$"
+    },
+    "status": {
+      "enum": ["pass", "revision_required", "manual_review_required"]
+    },
+    "scores": {
+      "type": "object",
+      "properties": {
+        "narrative_coherence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "grounding": { "type": "number", "minimum": 0, "maximum": 10 },
+        "citation_coverage": { "type": "number", "minimum": 0, "maximum": 10 },
+        "transition_quality": { "type": "number", "minimum": 0, "maximum": 10 },
+        "specificity": { "type": "number", "minimum": 0, "maximum": 10 },
+        "clarity": { "type": "number", "minimum": 0, "maximum": 10 },
+        "pacing": { "type": "number", "minimum": 0, "maximum": 10 },
+        "voice_consistency": { "type": "number", "minimum": 0, "maximum": 10 },
+        "professional_tone": { "type": "number", "minimum": 0, "maximum": 10 }
+      },
+      "required": [
+        "narrative_coherence",
+        "grounding",
+        "citation_coverage",
+        "transition_quality",
+        "specificity",
+        "clarity",
+        "pacing",
+        "voice_consistency",
+        "professional_tone"
+      ],
+      "additionalProperties": false
+    },
+    "hard_gate_errors": { "type": "array", "items": { "type": "string" } },
+    "revision_instructions": { "type": "array", "items": { "type": "string" } },
+    "manual_review_required": { "type": "boolean" },
+    "manual_review_reasons": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": [
+    "schema_version",
+    "eval_id",
+    "script_id",
+    "status",
+    "scores",
+    "hard_gate_errors",
+    "revision_instructions",
+    "manual_review_required",
+    "manual_review_reasons"
+  ],
+  "additionalProperties": false
+}

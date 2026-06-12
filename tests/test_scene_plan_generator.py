@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -368,6 +369,80 @@ class ScenePlanGeneratorTests(unittest.TestCase):
         self.assertEqual("scene_planner", latest["agent"])
         self.assertEqual("script-1", latest["item_id"])
         self.assertTrue(latest["validation_ok"])
+
+    def test_v2_llm_scene_planner_loads_openai_key_from_dotenv(self) -> None:
+        generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            script_path = temp_path / "script-draft.json"
+            output_path = temp_path / "scene-plan.json"
+            stub_path = temp_path / "fetch-stub.mjs"
+            script_path.write_text(json.dumps(script_draft_fixture()), encoding="utf-8")
+            (temp_path / ".env").write_text(f"{'OPENAI'}_API_KEY=test\n", encoding="utf-8")
+            stub_path.write_text(
+                """
+globalThis.fetch = async (_url, options) => {
+  const auth = options?.headers?.Authorization || "";
+  if (auth !== "Bearer test") {
+    return {
+      ok: false,
+      status: 401,
+      text: async () => `unexpected authorization header: ${auth}`,
+    };
+  }
+
+  return {
+    ok: true,
+    json: async () => ({
+      output_text: JSON.stringify({
+        scenes: [
+          {
+            section_id: "hook",
+            subtitle_text: "Ba tin Speech AI dang chu y.",
+            on_screen_text: ["Ban tin AI giong noi"],
+          },
+          {
+            section_id: "section_1",
+            subtitle_text: "Tin thu 1: Speech AI co ban cap nhat moi.",
+            on_screen_text: ["Speech AI"],
+            claims_ref: ["claim_1"],
+          },
+        ],
+      }),
+      usage: {},
+    }),
+  };
+};
+""",
+                encoding="utf-8",
+            )
+            env = os.environ.copy()
+            env.pop("OPENAI_API_KEY", None)
+
+            result = subprocess.run(
+                [
+                    "node",
+                    "--import",
+                    stub_path.as_uri(),
+                    str(generator_script),
+                    "--input",
+                    str(script_path),
+                    "--output",
+                    str(output_path),
+                ],
+                cwd=temp_path,
+                env=env,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+
+        self.assert_valid_scene_plan(payload)
+        self.assertEqual("scene_plan_mvp_v4_latest", payload["scene_plan_id"])
 
     def test_v2_llm_scene_planner_records_failure_artifact_when_validation_fails(self) -> None:
         generator_script = PROJECT_ROOT / "scripts" / "generate-scene-plan-llm.mjs"

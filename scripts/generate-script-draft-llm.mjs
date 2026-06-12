@@ -2,13 +2,31 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import "./lib/load-env.mjs";
 import {assertGroundingReport, validateStoryBriefSchema} from "./lib/grounding-validation.mjs";
 import {recordLlmRunManifest, writeLlmRunArtifact} from "./lib/llm-run-store.mjs";
+import {
+  fetchWithTimeout,
+  parsePositiveInteger,
+  parseTimeoutMs,
+  readResponseJsonWithLimit,
+} from "./lib/fetch-with-timeout.mjs";
+import {withLlmRetries} from "./lib/llm-retry-policy.mjs";
 
 const DEFAULT_INPUT_PATH = "data/ranked-stories/latest.json";
 const DEFAULT_OUTPUT_PATH = "data/script-drafts/latest.json";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL = "gpt-4o-mini";
+const SCRIPT_WRITER_TIMEOUT_MS = parseTimeoutMs(
+  process.env.SCRIPT_WRITER_TIMEOUT_MS,
+  120000,
+  "Script Writer",
+);
+const SCRIPT_WRITER_RESPONSE_LIMIT_BYTES = parsePositiveInteger(
+  process.env.SCRIPT_WRITER_RESPONSE_LIMIT_BYTES,
+  1024 * 1024,
+  "Script Writer response limit",
+);
 const MAX_STORIES = 1;
 const CONTENT_CHUNK_SIZE = 3000;
 const MAX_SECTION_NARRATION_LENGTH = 160;
@@ -31,6 +49,11 @@ const MVP_V4_SCRIPT_PROFILE = {
   minSections: 8,
   maxSections: 22,
   defaultScriptId: "script_mvp_v4_latest",
+};
+const PROFESSIONAL_SCRIPT_PROFILE = {
+  ...MVP_V4_SCRIPT_PROFILE,
+  minSections: 15,
+  defaultScriptId: "script_professional_latest",
 };
 const STORY_BRIEF_FACT_FIELDS = [
   "main_event",
@@ -99,6 +122,7 @@ const parseArgs = (argv) => {
     database: null,
     storyBriefPath: null,
     groundingReportPath: "data/grounding-reports/latest.json",
+    narrativeOutlinePath: null,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -133,6 +157,9 @@ const parseArgs = (argv) => {
       index += 1;
     } else if (arg === "--grounding-report") {
       options.groundingReportPath = argv[index + 1];
+      index += 1;
+    } else if (arg === "--narrative-outline") {
+      options.narrativeOutlinePath = argv[index + 1];
       index += 1;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -427,13 +454,16 @@ export const buildSourceLockedStoriesFromBrief = (storyBrief, {groundingReport, 
 };
 
 const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
-  const isMvpV4 = profile === MVP_V4_SCRIPT_PROFILE;
+  const isProfessional = profile === PROFESSIONAL_SCRIPT_PROFILE;
+  const isMvpV4 = profile === MVP_V4_SCRIPT_PROFILE || isProfessional;
   const sectionTypes = profile.sectionTypes.join(", ");
   const structureLine = isMvpV4
     ? "Structure the video in this order: hook, context, deep_explanation, new_point, real_world_impact, closing."
     : "Structure the video as exactly five narrative beats in this order: hook, context, new_point, why_it_matters, closing.";
-  const durationLine = isMvpV4
-    ? "Set target_duration_sec between 90 and 120 seconds and create 8 to 14 source-dense narrative beats. Do not repeat claims just to reach a scene count; the Scene Planner may split beats into 15 to 22 scenes later."
+  const durationLine = isProfessional
+    ? "Set target_duration_sec between 90 and 120 seconds. First write one continuous_narration, then split it losslessly into 15 to 22 complete-idea sections."
+    : isMvpV4
+      ? "Set target_duration_sec between 90 and 120 seconds and create 8 to 14 source-dense narrative beats. Do not repeat claims just to reach a scene count; the Scene Planner may split beats into 15 to 22 scenes later."
     : "Create a concise MVP script for a short video.";
   const sourceLine = isMvpV4
     ? "Use StoryBrief-derived claims and the top article only; do not use outside knowledge or unsupported background."
@@ -446,6 +476,9 @@ const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
     "You are the Script Writer Agent for a Vietnamese short news video.",
     "Create a ScriptDraft JSON object that conforms to schema_version 1.",
     "You will receive exactly one top-ranked article.",
+    isProfessional
+      ? "Follow the supplied NarrativeOutline beat order, central message, transitions, mandatory details, and forbidden claims."
+      : "",
     sourceLine,
     "You may only use facts explicitly present in the input story.",
     "Allowed source fields are: title, summary, content_chunks, matched_evidence, url, source_id, published_at, citations, and claims.",
@@ -461,7 +494,9 @@ const buildPrompt = (profile = LEGACY_SCRIPT_PROFILE) => {
     "If content_chunks contain concrete details such as product names, numbers, latency, languages, dates, or named capabilities, the narration must include at least one of those concrete details instead of generic commentary.",
     "Use natural Vietnamese with tone marks and explain difficult terms in plain language when needed.",
     "Return the ScriptDraft object directly at the top level, not wrapped in script_draft or any other key.",
-    "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, source_links, and claim_mappings.",
+    isProfessional
+      ? "The top-level keys must be exactly schema_version, script_id, narrative_outline_id, language, target_duration_sec, hook, continuous_narration, sections, closing, source_links, and claim_mappings."
+      : "The top-level keys must be exactly schema_version, script_id, language, target_duration_sec, hook, sections, closing, source_links, and claim_mappings.",
     "Return strict JSON only. Do not include markdown.",
   ].join(" ");
 };
@@ -554,7 +589,16 @@ const normalizeSchemaId = (value, fallback) => {
   return normalized || fallback;
 };
 
-const isMvpV4Profile = (profile) => profile.defaultScriptId === MVP_V4_SCRIPT_PROFILE.defaultScriptId;
+const normalizeLanguage = (value) => {
+  const text = cleanText(value, 40).toLowerCase();
+  if (!text) return "vi";
+  if (text === "vi" || text.startsWith("vi-") || text.includes("vietnamese") || text.includes("việt")) {
+    return "vi";
+  }
+  return "vi";
+};
+
+const isMvpV4Profile = (profile) => profile.minTargetDurationSec === MVP_V4_SCRIPT_PROFILE.minTargetDurationSec;
 
 const mvpV4SectionTypeForIndex = (index, total) => {
   if (index === 0) return "hook";
@@ -612,7 +656,7 @@ const fitSectionsToMvpV4Profile = (sections, sourceLockedStories, profile) => {
   });
 };
 
-const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE) => {
+const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE, narrativeOutline = null) => {
   const scriptDraft = unwrapScriptDraft(value);
   const sections = Array.isArray(scriptDraft.sections) ? scriptDraft.sections : [];
   const normalizedSections = fitSectionsToMvpV4Profile(sections.flatMap((section, index) => {
@@ -660,11 +704,21 @@ const normalizeScriptDraft = (value, sourceLockedStories, profile = LEGACY_SCRIP
   return {
     schema_version: String(scriptDraft.schema_version || "1"),
     script_id: normalizeSchemaId(scriptDraft.script_id, profile.defaultScriptId),
-    language: cleanText(scriptDraft.language, 8) || "vi",
+    ...(narrativeOutline
+      ? {narrative_outline_id: normalizeSchemaId(scriptDraft.narrative_outline_id, narrativeOutline.outline_id)}
+      : {}),
+    language: normalizeLanguage(scriptDraft.language),
     target_duration_sec: Number.isInteger(scriptDraft.target_duration_sec)
       ? scriptDraft.target_duration_sec
       : profile.defaultTargetDurationSec,
     hook: cleanText(scriptDraft.hook, 280) || "Ba tin AI giọng nói đáng chú ý hôm nay.",
+    ...(narrativeOutline
+      ? {
+          continuous_narration:
+            cleanArticleContent(scriptDraft.continuous_narration) ||
+            normalizedSections.map((section) => section.narration).join(" "),
+        }
+      : {}),
     sections: normalizedSections,
     closing: cleanText(scriptDraft.closing, 280) || "Đó là những điểm chính của bản tin hôm nay.",
     source_links: [...new Set(sourceLinks)],
@@ -725,34 +779,41 @@ const validateSpecificDetailsUsed = (scriptDraft, sourceLockedStories, errors) =
   }
 };
 
-const callOpenAI = async ({model, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE}) => {
+const callOpenAI = async ({model, sourceLockedStories, profile = LEGACY_SCRIPT_PROFILE, narrativeOutline = null}) => {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     throw new Error("OPENAI_API_KEY is required for Script Writer Agent");
   }
 
-  const response = await fetch(OPENAI_RESPONSES_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
+  const response = await fetchWithTimeout(
+    OPENAI_RESPONSES_URL,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        input: [
+          {role: "system", content: buildPrompt(profile)},
+          {role: "user", content: JSON.stringify({stories: sourceLockedStories, narrative_outline: narrativeOutline})},
+        ],
+        text: {format: {type: "json_object"}},
+        store: false,
+      }),
     },
-    body: JSON.stringify({
-      model,
-      input: [
-        {role: "system", content: buildPrompt(profile)},
-        {role: "user", content: JSON.stringify({stories: sourceLockedStories})},
-      ],
-      text: {format: {type: "json_object"}},
-      store: false,
-    }),
-  });
+    {timeoutMs: SCRIPT_WRITER_TIMEOUT_MS, operation: "OpenAI Script Writer request"},
+  );
 
   if (!response.ok) {
     throw new Error(`OpenAI Script Writer request failed: ${response.status} ${await response.text()}`);
   }
 
-  const rawResponse = await response.json();
+  const rawResponse = await readResponseJsonWithLimit(response, {
+    limitBytes: SCRIPT_WRITER_RESPONSE_LIMIT_BYTES,
+    operation: "OpenAI Script Writer response",
+  });
   return {rawResponse, parsedResponse: parseOpenAIResponseJson(rawResponse)};
 };
 
@@ -881,7 +942,12 @@ const ensureGroundingReport = (options, initialStoryBrief, rankedStories) => {
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const profile = options.storyBriefPath ? MVP_V4_SCRIPT_PROFILE : LEGACY_SCRIPT_PROFILE;
+  const narrativeOutline = options.narrativeOutlinePath ? readJson(options.narrativeOutlinePath) : null;
+  const profile = narrativeOutline
+    ? PROFESSIONAL_SCRIPT_PROFILE
+    : options.storyBriefPath
+      ? MVP_V4_SCRIPT_PROFILE
+      : LEGACY_SCRIPT_PROFILE;
   let sourceLocked;
   if (options.storyBriefPath) {
     const initialStoryBrief = readJson(options.storyBriefPath);
@@ -898,14 +964,14 @@ const main = async () => {
   const startedAt = performance.now();
   const llmResult = options.responseFile
     ? {rawResponse: readJson(options.responseFile), parsedResponse: readJson(options.responseFile)}
-    : await callOpenAI({model: options.model, sourceLockedStories: stories, profile});
+    : await withLlmRetries(() => callOpenAI({model: options.model, sourceLockedStories: stories, profile, narrativeOutline}));
   const scriptDraft = llmResult.parsedResponse;
   const shouldRecordLlmRun = Boolean(options.llmRunId) || !options.responseFile;
   const runId = options.llmRunId || generatedRunId("script-writer");
 
   let normalizedScriptDraft;
   try {
-    normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories, profile);
+    normalizedScriptDraft = normalizeScriptDraft(scriptDraft, stories, profile, narrativeOutline);
     validateScriptDraft(normalizedScriptDraft, {allowedCitationKeys, allowedClaimIds, sourceLockedStories: stories, profile});
   } catch (error) {
     if (shouldRecordLlmRun) {
@@ -915,7 +981,7 @@ const main = async () => {
         agent: "script_writer",
         itemId: options.llmItemId || "script-draft",
         model: options.model,
-        promptInput: {stories},
+        promptInput: {stories, narrative_outline: narrativeOutline},
         rawResponse: llmResult.rawResponse,
         normalizedOutput: normalizedScriptDraft || null,
         validation: {
@@ -938,7 +1004,7 @@ const main = async () => {
       agent: "script_writer",
       itemId: options.llmItemId || normalizedScriptDraft.script_id,
       model: options.model,
-      promptInput: {stories},
+      promptInput: {stories, narrative_outline: narrativeOutline},
       rawResponse: llmResult.rawResponse,
       normalizedOutput: normalizedScriptDraft,
       validation: {ok: true, errors: []},

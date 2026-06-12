@@ -28,7 +28,7 @@
       "pattern": "^sha256:[a-f0-9]{64}$"
     },
     "status": { "const": "valid" },
-    "attempt": { "type": "integer", "minimum": 0, "maximum": 2 },
+    "attempt": { "type": "integer", "minimum": 0, "maximum": 3 },
     "batch_size": { "type": "integer", "minimum": 1, "maximum": 50 },
     "results": {
       "type": "array",

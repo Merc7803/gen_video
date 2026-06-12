@@ -1,6 +1,7 @@
 import {mkdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import "./lib/load-env.mjs";
 import {validateStoryBriefSchema} from "./lib/grounding-validation.mjs";
 import {recordLlmRunManifest, writeLlmRunArtifact} from "./lib/llm-run-store.mjs";
 
@@ -247,8 +248,16 @@ const safeStoryBriefId = (value, fallback) => {
 };
 
 const asFactArray = (value) => {
-  if (Array.isArray(value)) return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") return {text: item};
+        return item;
+      })
+      .filter(Boolean);
+  }
   if (value && typeof value === "object") return [value];
+  if (typeof value === "string") return [{text: value}];
   return [];
 };
 

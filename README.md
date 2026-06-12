@@ -1036,6 +1036,51 @@ Top 1 Ranked Story
 - [x] Giữ giọng văn tiếng Việt tự nhiên, dễ nghe và giải thích thuật ngữ khó
 - [x] Ép mọi claim thực tế trong script phải có citations
 
+#### Professional Script Pipeline
+
+- [x] Thiết kế schema `NarrativeOutline` gồm thông điệp trung tâm, góc kể chuyện,
+  câu hỏi dẫn dắt, narrative arc, chi tiết bắt buộc và mục tiêu của từng beat
+- [x] Tạo Narrative Planner Agent để lập outline từ `StoryBrief` và bài viết top 1
+  trước khi Script Writer bắt đầu viết
+- [x] Cung cấp raw article đã làm sạch cho Narrative Planner và Script Writer;
+  chia bài quá dài thành chunk có `chunk_id` và citation ổn định
+- [x] Cấu hình model, timeout, retry và response-size limit riêng cho Narrative
+  Planner, Script Writer, Script Critic và Professional Script Eval Agent
+- [x] Validate outline chỉ sử dụng dữ kiện có citation và không bỏ sót chi tiết
+  quan trọng trong `StoryBrief`
+- [x] Validate `NarrativeOutline` có 6-8 beat lớn; tự sửa tối đa hai vòng và dừng
+  pipeline nếu outline vẫn không hợp lệ
+- [x] Yêu cầu mỗi narrative beat có vai trò rõ ràng, thông tin mới và câu chuyển
+  tiếp `transition_in`/`transition_out` tự nhiên sang beat tiếp theo
+- [x] Viết một bản narration liền mạch hoàn chỉnh từ outline trước khi chia thành
+  15-22 narrative beat ngắn, mỗi beat giữ một ý hoàn chỉnh cho Scene Planner
+- [x] Giữ một thông điệp trung tâm, góc kể chuyện và giọng văn nhất quán xuyên
+  suốt toàn bộ script
+- [x] Thêm rule chống lặp ý, liệt kê thông tin rời rạc và chuyển đoạn đột ngột
+- [x] Thêm rule kiểm tra script khai thác đủ số liệu, thực thể, chi tiết kỹ thuật
+  và tác động thực tế có trong nguồn
+- [x] Thêm chỉ số editorial quality gồm narrative coherence, transition quality,
+  information progression, voice consistency và professional tone
+- [x] Kết hợp điểm Script Critic với tiêu chí cứng: thời lượng 90-120 giây,
+  citations hợp lệ, đủ chi tiết cụ thể, không lặp ý và chuyển đoạn liền mạch
+- [x] Cho Script Writer tự sửa tối đa hai vòng dựa trên critique có hướng dẫn
+  sửa cụ thể theo từng beat
+- [x] Tạo Professional Script Eval Agent chạy trước render; nếu chưa đạt thì yêu
+  cầu thêm một vòng revision cuối
+- [x] Sau vòng revision cuối chưa đạt, vẫn tiếp tục pipeline nhưng ghi
+  `manual_review_required: true` và lý do cần duyệt thủ công
+- [x] Lưu `NarrativeOutline`, narration trước khi chia beat, critique và lịch sử
+  revision để so sánh khi debug
+- [x] Lưu raw response, normalized output, validation, model, latency, token và
+  cost của từng agent vào `data/llm-runs`
+- [x] Tạo Professional Script Orchestrator và command
+  `npm run mvp:v4:professional-script` để chạy toàn bộ flow, đồng thời giữ
+  command riêng cho từng agent để debug
+- [ ] In tiến trình, số vòng sửa, điểm chất lượng, token/cost và trạng thái duyệt
+  thủ công khi chạy orchestrator
+- [ ] Tạo LLM eval set gồm script rời rạc, chung chung, lặp ý và script chuyên
+  nghiệp; chạy eval thật trước render cuối
+
 ### 3. Script Critic Agent
 
 - [x] Thiết kế schema `ScriptCritique` gồm hook quality, specificity,

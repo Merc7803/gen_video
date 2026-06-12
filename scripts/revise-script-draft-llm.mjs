@@ -1,6 +1,7 @@
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import "./lib/load-env.mjs";
 import {
   applyTargetedRevision,
   boundedArticleContext,
@@ -100,8 +101,9 @@ export const normalizeRevisionSourceLocks = ({original, proposed, critique}) => 
       .slice(0, Math.max(0, minSections - sectionTemplate.length));
     sectionTemplate = [...sectionTemplate, ...restoredSections];
   }
-  return {
+  const normalized = {
     ...proposed,
+    narrative_outline_id: proposed.narrative_outline_id || original.narrative_outline_id,
     source_links: original.source_links,
     claim_mappings: original.claim_mappings,
     sections: sectionTemplate.map((candidate) => {
@@ -119,6 +121,10 @@ export const normalizeRevisionSourceLocks = ({original, proposed, critique}) => 
       };
     }),
   };
+  normalized.continuous_narration =
+    proposed.continuous_narration ||
+    normalized.sections.map((section) => section.narration).filter(Boolean).join(" ");
+  return normalized;
 };
 
 const envelopeError = (errors) => {
