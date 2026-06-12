@@ -83,17 +83,21 @@ const sourceLinksFrom = (scriptDraft, story) => {
 
 export const buildRenderMetadata = ({
   artifacts,
+  assetManifestChecksum,
+  assetManifestPath,
   audioPath,
   compositionId,
   durationInFrames,
   rankedStoriesPath,
   renderSettings,
+  renderBundlePath,
   scenePlanPath,
   scriptDraftPath,
   srtPath,
 }) => {
   const scriptDraft = readJsonIfExists(scriptDraftPath);
   const scenePlan = readJsonIfExists(scenePlanPath);
+  const renderBundle = readJsonIfExists(renderBundlePath);
   const rankedStories = readJsonIfExists(rankedStoriesPath);
   const scriptStoryId = firstStoryIdFromScript(scriptDraft);
   const rankedStory = findRankedStory(rankedStories, scriptStoryId);
@@ -121,13 +125,32 @@ export const buildRenderMetadata = ({
       path: toRelativePath(scriptDraftPath),
     },
     scene_plan: {
-      scene_plan_id: scenePlan?.scene_plan_id ?? null,
+      scene_plan_id:
+        renderBundle?.artifact_ids?.scene_plan_id ?? scenePlan?.scene_plan_id ?? null,
       path: toRelativePath(scenePlanPath),
+    },
+    render_bundle: {
+      render_bundle_id: renderBundle?.render_bundle_id ?? null,
+      path: renderBundlePath ? toRelativePath(renderBundlePath) : null,
+      warnings: renderBundle?.warnings ?? [],
+    },
+    inputs: {
+      story_brief_id: renderBundle?.artifact_ids?.story_brief_id ?? null,
+      script_id: renderBundle?.artifact_ids?.script_id ?? scriptDraft?.script_id ?? null,
+      critique_id: renderBundle?.artifact_ids?.critique_id ?? null,
+      scene_plan_id: renderBundle?.artifact_ids?.scene_plan_id ?? scenePlan?.scene_plan_id ?? null,
+      visual_plan_id: renderBundle?.artifact_ids?.visual_plan_id ?? null,
+      asset_manifest_run_id: renderBundle?.artifact_ids?.asset_manifest_run_id ?? null,
+    },
+    asset_manifest: {
+      path: assetManifestPath ? toRelativePath(assetManifestPath) : null,
+      checksum_sha256: assetManifestChecksum ?? null,
     },
     render_settings: renderSettings,
     artifacts,
     sourceAudio: audioPath.replaceAll("\\", "/"),
-    sourceScenePlan: scenePlanPath.replaceAll("\\", "/"),
+    sourceScenePlan: scenePlanPath?.replaceAll("\\", "/") ?? null,
+    sourceRenderBundle: renderBundlePath?.replaceAll("\\", "/") ?? null,
     sourceSrt: srtPath.replaceAll("\\", "/"),
   };
 };

@@ -5,6 +5,11 @@ import type {
   SourceCard,
   SubtitleCue,
 } from "./types";
+import {
+  isRenderBundleProps,
+  renderBundleToDailyTechNewsShortProps,
+  type RenderBundle,
+} from "./renderBundleProps";
 
 export const DEFAULT_SCENE_PLAN_PATH = "data/scene-plans/latest.json";
 export const DEFAULT_AUDIO_SRC = "mvp/latest.mp3";
@@ -126,8 +131,11 @@ export const isScenePlanProps = (value: unknown): value is ScenePlan =>
   "scene_plan_id" in value;
 
 export const normalizeDailyTechNewsShortProps = (
-  props: DailyTechNewsShortProps | ScenePlan,
+  props: DailyTechNewsShortProps | ScenePlan | RenderBundle,
 ): DailyTechNewsShortProps => {
+  if (isRenderBundleProps(props)) {
+    return renderBundleToDailyTechNewsShortProps(props);
+  }
   if (isScenePlanProps(props)) {
     return scenePlanToDailyTechNewsShortProps(props);
   }

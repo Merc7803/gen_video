@@ -1,10 +1,11 @@
-import {copyFileSync, existsSync, mkdirSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 
 import {DEFAULT_RENDER_PRESET, resolveRenderPreset} from "./render-presets.mjs";
 import {buildRenderMetadata, renderPathForMetadata} from "./render-metadata.mjs";
+import {checksumFile} from "./render-bundle.mjs";
 
 const ENTRYPOINT = "render/remotion/index.ts";
 const COMPOSITION_ID = "DailyTechNewsShort";
@@ -23,6 +24,8 @@ const parseArgs = (argv) => {
     dryRun: false,
     outDir: DEFAULT_OUT_DIR,
     audioPath: DEFAULT_AUDIO_PATH,
+    assetManifestPath: null,
+    renderBundlePath: null,
     scenePlanPath: DEFAULT_SCENE_PLAN_PATH,
     scriptDraftPath: DEFAULT_SCRIPT_DRAFT_PATH,
     rankedStoriesPath: DEFAULT_RANKED_STORIES_PATH,
@@ -41,6 +44,12 @@ const parseArgs = (argv) => {
       index += 1;
     } else if (arg === "--out-dir") {
       options.outDir = argv[index + 1];
+      index += 1;
+    } else if (arg === "--render-bundle") {
+      options.renderBundlePath = argv[index + 1];
+      index += 1;
+    } else if (arg === "--asset-manifest") {
+      options.assetManifestPath = argv[index + 1];
       index += 1;
     } else if (arg === "--preset") {
       options.presetName = argv[index + 1];
@@ -135,9 +144,12 @@ export const exportMvpRender = (argv = process.argv.slice(2)) => {
   const subtitlesPath = path.join(outDir, "subtitles.srt");
   const thumbnailPath = path.join(outDir, "thumbnail.png");
   const metadataPath = path.join(outDir, "metadata.json");
+  const exportedManifestPath = path.join(outDir, "asset-manifest.json");
   const audioPath = path.resolve(options.audioPath);
   const publicAudioPath = path.resolve(PUBLIC_AUDIO_PATH);
   const scenePlanPath = path.resolve(options.scenePlanPath);
+  const renderBundlePath = options.renderBundlePath ? path.resolve(options.renderBundlePath) : null;
+  const assetManifestPath = options.assetManifestPath ? path.resolve(options.assetManifestPath) : null;
   const scriptDraftPath = path.resolve(options.scriptDraftPath);
   const rankedStoriesPath = path.resolve(options.rankedStoriesPath);
 
@@ -145,8 +157,15 @@ export const exportMvpRender = (argv = process.argv.slice(2)) => {
     throw new Error(`MVP voice audio not found: ${options.audioPath}`);
   }
 
-  if (!existsSync(scenePlanPath)) {
+  if (renderBundlePath && !existsSync(renderBundlePath)) {
+    throw new Error(`RenderBundle file not found: ${options.renderBundlePath}`);
+  }
+
+  if (!renderBundlePath && !existsSync(scenePlanPath)) {
     throw new Error(`ScenePlan file not found: ${options.scenePlanPath}`);
+  }
+  if (assetManifestPath && !existsSync(assetManifestPath)) {
+    throw new Error(`Asset manifest file not found: ${options.assetManifestPath}`);
   }
 
   if (!existsSync(scriptDraftPath)) {
@@ -164,12 +183,23 @@ export const exportMvpRender = (argv = process.argv.slice(2)) => {
     copyFileSync(audioPath, publicAudioPath);
   }
 
-  runCommand(renderArgsForPreset(renderSettings, mp4Path, scenePlanPath), options.dryRun);
-  runCommand(stillArgsForPreset(renderSettings, thumbnailPath, scenePlanPath), options.dryRun);
+  const propsPath = renderBundlePath ?? scenePlanPath;
+  runCommand(renderArgsForPreset(renderSettings, mp4Path, propsPath), options.dryRun);
+  runCommand(stillArgsForPreset(renderSettings, thumbnailPath, propsPath), options.dryRun);
 
   if (!options.dryRun) {
     copyFileSync(options.srtPath, subtitlesPath);
   }
+  if (assetManifestPath) {
+    copyFileSync(assetManifestPath, exportedManifestPath);
+  }
+
+  const renderBundle = renderBundlePath
+    ? JSON.parse(readFileSync(renderBundlePath, "utf-8"))
+    : null;
+  const durationInFrames = renderBundle?.duration_sec
+    ? Math.round(renderBundle.duration_sec * renderSettings.fps)
+    : DURATION_IN_FRAMES;
 
   const metadata = buildRenderMetadata({
     artifacts: {
@@ -177,12 +207,16 @@ export const exportMvpRender = (argv = process.argv.slice(2)) => {
       srt: renderPathForMetadata(subtitlesPath),
       thumbnail: renderPathForMetadata(thumbnailPath),
       metadata: renderPathForMetadata(metadataPath),
+      asset_manifest: assetManifestPath ? renderPathForMetadata(exportedManifestPath) : null,
     },
     audioPath: options.audioPath,
     compositionId: COMPOSITION_ID,
-    durationInFrames: DURATION_IN_FRAMES,
+    durationInFrames,
+    assetManifestPath: assetManifestPath ? exportedManifestPath : null,
+    assetManifestChecksum: assetManifestPath ? checksumFile(exportedManifestPath) : null,
     rankedStoriesPath,
     renderSettings,
+    renderBundlePath,
     scenePlanPath,
     scriptDraftPath,
     srtPath: options.srtPath,

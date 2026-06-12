@@ -472,5 +472,39 @@ class RemotionMvpTests(unittest.TestCase):
         self.assertIn("scene_missing", result.stderr)
 
 
+    def test_daily_tech_news_short_supports_render_bundle_visuals_and_motion(self) -> None:
+        render_root = PROJECT_ROOT / "render" / "remotion"
+        render_bundle_props = render_root / "renderBundleProps.ts"
+        visual_component = render_root / "RenderVisual.tsx"
+        composition_source = (render_root / "DailyTechNewsShort.tsx").read_text(encoding="utf-8")
+        types_source = (render_root / "types.ts").read_text(encoding="utf-8")
+
+        self.assertTrue(render_bundle_props.is_file())
+        self.assertTrue(visual_component.is_file())
+        self.assertIn("render_bundle_id", render_bundle_props.read_text(encoding="utf-8"))
+        self.assertIn(
+            "renderBundleToDailyTechNewsShortProps",
+            render_bundle_props.read_text(encoding="utf-8"),
+        )
+        self.assertIn("visual?: SceneVisual", types_source)
+        self.assertIn("transition?: string", types_source)
+        self.assertIn("motion?: string", types_source)
+        self.assertIn("<RenderVisual", composition_source)
+        self.assertIn("scene.transition", composition_source)
+        self.assertIn("scene.motion", composition_source)
+
+    def test_source_card_uses_safe_area_position_from_render_bundle(self) -> None:
+        source_card_source = (
+            PROJECT_ROOT / "render" / "remotion" / "SourceCard.tsx"
+        ).read_text(encoding="utf-8")
+        types_source = (PROJECT_ROOT / "render" / "remotion" / "types.ts").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("position?:", types_source)
+        self.assertIn("bottom_safe", source_card_source)
+        self.assertIn("maxWidth", source_card_source)
+
+
 if __name__ == "__main__":
     unittest.main()

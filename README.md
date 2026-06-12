@@ -1113,13 +1113,13 @@ Top 1 Ranked Story
 
 ### 9. Render Agent
 
-- [ ] Render đầy đủ 15-22 scene từ `ScenePlan` và `VisualPlan` đã duyệt
-- [ ] Đọc asset manifest và hỗ trợ ảnh AI-generated, SVG/PNG fallback, biểu đồ,
+- [x] Render đầy đủ 15-22 scene từ `ScenePlan` và `VisualPlan` đã duyệt
+- [x] Đọc asset manifest và hỗ trợ ảnh AI-generated, SVG/PNG fallback, biểu đồ,
   typography và motion graphic
-- [ ] Hiển thị source card rõ ràng nhưng không che nội dung chính
-- [ ] Thêm chuyển cảnh và chuyển động vừa đủ để giữ nhịp xem
-- [ ] Xuất MP4, SRT, thumbnail, metadata JSON và asset manifest
-- [ ] Ghi ID của story brief, script, critique, scene plan và visual plan vào metadata
+- [x] Hiển thị source card rõ ràng nhưng không che nội dung chính
+- [x] Thêm chuyển cảnh và chuyển động vừa đủ để giữ nhịp xem
+- [x] Xuất MP4, SRT, thumbnail, metadata JSON và asset manifest
+- [x] Ghi ID của story brief, script, critique, scene plan và visual plan vào metadata
 
 ### 10. Video Content QA Agent
 

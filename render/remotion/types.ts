@@ -1,6 +1,14 @@
 export type SourceCard = {
   label: string;
   url: string;
+  position?: "bottom_safe" | "top_safe";
+};
+
+export type SceneVisual = {
+  type: "ai_image" | "png" | "svg" | "chart" | "typography" | "motion_graphic";
+  intent: string;
+  publicPath?: string;
+  fallbackType: string;
 };
 
 export type SubtitleCue = {
@@ -16,6 +24,9 @@ export type DailyTechNewsScene = {
   headline: string;
   body: string;
   sourceCard?: SourceCard;
+  visual?: SceneVisual;
+  transition?: string;
+  motion?: string;
 };
 
 export type DailyTechNewsShortProps = {

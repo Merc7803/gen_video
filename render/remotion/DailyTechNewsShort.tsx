@@ -9,6 +9,8 @@ import {
 import {BurnedInSubtitle} from "./BurnedInSubtitle";
 import {HeadlineBlock} from "./HeadlineBlock";
 import {SourceCard} from "./SourceCard";
+import {RenderVisual} from "./RenderVisual";
+import type {RenderBundle} from "./renderBundleProps";
 import {
   normalizeDailyTechNewsShortProps,
   type ScenePlan,
@@ -30,6 +32,8 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  const transitionOffset = scene.transition === "slide_left" ? 42 : 0;
+  const transitionOpacity = scene.transition === "crossfade" ? opacity : 1;
 
   return (
     <AbsoluteFill
@@ -41,10 +45,13 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
         padding: 96,
       }}
     >
+      <RenderVisual motion={scene.motion} visual={scene.visual} />
       <div
         style={{
-          opacity,
-          transform: `translateY(${translateY}px)`,
+          opacity: opacity * transitionOpacity,
+          position: "relative",
+          transform: `translate(${transitionOffset * (1 - opacity)}px, ${translateY}px)`,
+          zIndex: 10,
         }}
       >
         <HeadlineBlock body={scene.body} headline={scene.headline} title={title} />
@@ -55,7 +62,7 @@ const SceneCard = ({scene, title}: SceneCardProps) => {
 };
 
 export const DailyTechNewsShort = (
-  rawProps: DailyTechNewsShortProps | ScenePlan,
+  rawProps: DailyTechNewsShortProps | ScenePlan | RenderBundle,
 ) => {
   const props = normalizeDailyTechNewsShortProps(rawProps);
   return (
